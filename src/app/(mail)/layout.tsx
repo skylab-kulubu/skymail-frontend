@@ -1,6 +1,7 @@
 import { MailShell } from '@/components/shell/MailShell';
 import { ForbiddenPage, RejectedSessionPage, UnavailablePage } from '@/components/shell/PageStates';
 import { loadAccess, loadPeople } from '@/lib/access-server';
+import { accountUrl } from '@/lib/runtime-config';
 
 // Every render reads the session and asks skymail-backend who the caller is.
 export const dynamic = 'force-dynamic';
@@ -22,7 +23,7 @@ export default async function MailLayout({ children }: Readonly<{ children: Reac
       return <UnavailablePage status={outcome.status} />;
     case 'ok':
       return (
-        <MailShell access={outcome.access} user={outcome.user} people={await loadPeople()}>
+        <MailShell access={outcome.access} user={outcome.user} people={await loadPeople()} accountUrl={accountUrl()}>
           {children}
         </MailShell>
       );

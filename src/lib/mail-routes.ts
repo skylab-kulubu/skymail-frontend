@@ -42,7 +42,8 @@ export type MailLocation =
   | Readonly<{ page: 'thread'; id: string }>
   | Readonly<{ page: 'compose' | 'addresses' | 'settings' | 'home' }>;
 
-function decoded(part: string): string | null {
+/** A path segment decoded; null when it is not valid percent-encoding (`/people/%E0`). */
+export function decodePathPart(part: string): string | null {
   try {
     return decodeURIComponent(part);
   } catch {
@@ -63,11 +64,11 @@ export function locate(pathname: string): MailLocation | null {
   }
   if (first === 'team' && parts.length === 2 && isTeamView(second)) return { page: 'view', scope: { kind: 'team' }, view: second };
   if (first === 'threads' && parts.length === 2) {
-    const id = decoded(second);
+    const id = decodePathPart(second);
     return id ? { page: 'thread', id } : null;
   }
   if (first === 'people' && parts.length === 3 && isPersonalView(third)) {
-    const sub = decoded(second);
+    const sub = decodePathPart(second);
     return sub ? { page: 'view', scope: { kind: 'person', sub }, view: third } : null;
   }
   return null;

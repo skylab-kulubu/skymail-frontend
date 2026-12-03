@@ -12,8 +12,17 @@ async function expectNoWriteControl(page: Page) {
   await expect(page.getByRole("checkbox")).toHaveCount(0);
 }
 
-/** The sidebar: the only place these links are drawn. */
-const menu = (page: Page) => page;
+/** The sidebar (skylcn AppShell's <aside>; on desktop the drawer is closed). */
+const menu = (page: Page) => page.locator("aside");
+
+async function expectNoAccess(page: Page, paths: readonly string[]) {
+  for (const path of paths) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { name: "Bu sayfayı açma yetkin yok." }), path).toBeVisible();
+  }
+}
+
+const KAGAN = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 
 test("a YK member with an address lands in their inbox and has every part of the menu", async ({ page, signIn }) => {
   await signIn("yk");
@@ -27,6 +36,11 @@ test("a YK member with an address lands in their inbox and has every part of the
   await expect(page.getByRole("link", { name: "Yeni posta" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Hesap: Ayşe Yılmaz" })).toBeVisible();
   await expect(page.getByText("Salt okur")).toHaveCount(0);
+  await page.getByRole("button", { name: "Hesap: Ayşe Yılmaz" }).click();
+  await expect(page.getByRole("menuitem", { name: "Hesap merkezi" })).toHaveAttribute("href", "https://hesap.example.test/");
+  await page.keyboard.press("Escape");
+  // YK is not DK: Kişiler stays shut.
+  await expectNoAccess(page, ["/people", `/people/${KAGAN}`, `/people/${KAGAN}/inbox`]);
   // BFF: the browser never calls the backend itself.
   expect(browserCalls.filter((url) => url.includes(`:${E2E_BACKEND_PORT}`) || url.includes("/v1/"))).toEqual([]);
 });
@@ -53,8 +67,17 @@ test("someone with an address and no role gets Benim postalarım alone", async (
   await expect(page.getByRole("link", { name: "Yeni posta" })).toBeVisible();
   await page.goto("/team/open");
   await expect(page.getByRole("heading", { name: "Bu sayfayı açma yetkin yok." })).toBeVisible();
-  await page.goto("/addresses");
-  await expect(page.getByRole("heading", { name: "Bu sayfayı açma yetkin yok." })).toBeVisible();
+  await expectNoAccess(page, ["/addresses", "/people", `/people/${KAGAN}`, `/people/${KAGAN}/inbox`]);
+});
+
+test("someone without a role whose address is still pending is told it is not active yet", async ({ page, signIn }) => {
+  await signIn("waiting");
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/inbox$/);
+  await expect(page.getByRole("heading", { name: "Adresin henüz etkin değil." })).toBeVisible();
+  await expect(page.getByText("deniz.ak@yildizskylab.com").filter({ visible: true })).toBeVisible();
+  for (const name of ["Açık", "Adresler", "Ayarlar", "Kişi listesi"]) await expect(menu(page).getByRole("link", { name, exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Yeni posta" })).toHaveCount(0);
 });
 
 test("DK reads the team box and every address holder, and no write control is ever drawn", async ({ page, signIn }) => {
@@ -75,11 +98,15 @@ test("DK reads the team box and every address holder, and no write control is ev
   await expectNoWriteControl(page);
 
   await people.getByRole("link", { name: /kagan\.kivanc@yildizskylab\.com/ }).click();
-  await expect(page).toHaveURL(/\/people\/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\/inbox$/);
+  await expect(page).toHaveURL(new RegExp(`/people/${KAGAN}/inbox$`));
   await expect(page.getByText("kagan.kivanc@yildizskylab.com · Gelen").filter({ visible: true })).toBeVisible();
   await expect(page.getByText("Salt okur", { exact: true }).filter({ visible: true })).toBeVisible();
   await menu(page).getByRole("link", { name: "Gönderilmiş", exact: true }).first().click();
-  await expect(page).toHaveURL(/\/people\/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\/sent$/);
+  await expect(page).toHaveURL(new RegExp(`/people/${KAGAN}/sent$`));
+  // A subject not on the list is never written into the header.
+  await page.goto("/people/Hesab%C4%B1n%20kapat%C4%B1ld%C4%B1/inbox");
+  await expect(page.getByText("Kişi · Gelen").filter({ visible: true })).toBeVisible();
+  await expect(page.getByText("Hesabın kapatıldı")).toHaveCount(0);
   await expectNoWriteControl(page);
 
   for (const path of ["/compose", "/addresses", "/settings", "/inbox"]) {
@@ -109,10 +136,15 @@ test("the top bar's search searches the view on screen", async ({ page, signIn }
   await expect(search).toHaveValue("bütçe tablosu");
 });
 
-test("an address SkyMail does not have is 404", async ({ page, signIn }) => {
+test("an address SkyMail does not have is 404, a malformed one never 500", async ({ page, signIn }) => {
   await signIn("yk");
   for (const path of ["/open", "/team/inbox", "/people/x/open"]) {
     const response = await page.goto(path);
     expect(response?.status(), path).toBe(404);
+  }
+  // A segment that is not valid percent-encoding is refused, never a 500.
+  for (const path of ["/people/%E0", "/people/%E0/inbox"]) {
+    const response = await page.goto(path);
+    expect([400, 404], path).toContain(response?.status());
   }
 });

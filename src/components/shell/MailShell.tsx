@@ -36,6 +36,8 @@ type ShellProps = Readonly<{
   user: ShellUser;
   /** DK's "Kişiler"; null for anyone else. */
   people: readonly Person[] | null;
+  /** ACCOUNT_URL, for the account menu's "Hesap merkezi". */
+  accountUrl?: string;
   children: ReactNode;
 }>;
 
@@ -117,12 +119,12 @@ function ComposeLink({ iconOnly = false }: { iconOnly?: boolean }) {
   );
 }
 
-export function MailShell({ access, user, people, children }: ShellProps) {
+export function MailShell({ access, user, people, accountUrl, children }: ShellProps) {
   const pathname = usePathname() || '/';
   const location = locate(pathname);
   const readOnly = isReadOnlyPlace(location, access);
   const composes = can(access, 'compose');
-  const account = <UserMenu name={user.name} email={access.address?.state === 'active' ? access.address.address : user.email} />;
+  const account = <UserMenu name={user.name} email={access.address?.state === 'active' ? access.address.address : user.email} accountUrl={accountUrl} />;
 
   return (
     <AppShell

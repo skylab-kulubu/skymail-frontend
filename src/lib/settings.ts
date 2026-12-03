@@ -49,6 +49,22 @@ export function backendUrl(): string {
 }
 
 /**
+ * The account center (ACCOUNT_URL), linked from the account menu as "Hesap
+ * merkezi". No default: unset, or not an absolute http(s) address, leaves the
+ * row out.
+ */
+export function accountUrl(): string | undefined {
+  const value = read("ACCOUNT_URL");
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.toString() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * The session cookie's name. Over https (AUTH_URL, as in sandbox and
  * production) it carries the __Host- prefix: the browser takes it only with
  * Secure, Path=/ and no Domain, so no other host under yildizskylab.com can

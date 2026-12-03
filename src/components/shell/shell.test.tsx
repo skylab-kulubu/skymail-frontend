@@ -29,7 +29,8 @@ describe('the shell header', () => {
     assert.equal(locationTitle(locate('/team/assigned'), null), 'info@ / Sahipsiz · Atanan');
     assert.equal(locationTitle(locate('/people/s-1/sent'), people), 'kagan.kivanc@yildizskylab.com · Gönderilmiş');
     assert.equal(locationTitle(locate('/addresses'), null), 'Adresler');
-    assert.equal(personLabel('unknown', people), 'unknown');
+    assert.equal(personLabel('unknown', people), 'Kişi');
+    assert.equal(locationTitle(locate('/people/Hesab%C4%B1n%20kapat%C4%B1ld%C4%B1/inbox'), people), 'Kişi · Gelen');
   });
 
   it('says "Salt okur" where DK reads, and nowhere YK writes', () => {
@@ -37,6 +38,7 @@ describe('the shell header', () => {
     assert.equal(isReadOnlyPlace(locate('/people'), dk), true);
     assert.equal(isReadOnlyPlace(locate('/people/s-1/inbox'), dk), true);
     assert.equal(isReadOnlyPlace(locate('/team/open'), yk), false);
+    assert.equal(isReadOnlyPlace(locate('/people'), yk), false);
     assert.equal(isReadOnlyPlace(locate('/inbox'), yk), false);
     // No address yet is not read-only: the page says the address is missing.
     assert.equal(isReadOnlyPlace(locate('/inbox'), ykWithoutAddress), false);

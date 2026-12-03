@@ -25,6 +25,8 @@ export const E2E_SERVER_ENV: Record<string, string> = {
   KEYCLOAK_CLIENT_SECRET: "e2e-only",
   API_URL: E2E_BACKEND_URL,
   NEXT_TELEMETRY_DISABLED: "1",
+  // The account menu's "Hesap merkezi" row; never followed in the tests.
+  ACCOUNT_URL: "https://hesap.example.test/",
   // Every browser test runs under the blocking policy.
   CSP_MODE: "enforce",
 };

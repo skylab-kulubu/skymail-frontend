@@ -38,6 +38,7 @@ Hepsi çalışma anında okunur; sandbox ve production aynı imajı kullanır. �
 | `KEYCLOAK_CLIENT_ID` | | Varsayılan `skymail`. |
 | `KEYCLOAK_CLIENT_SECRET` | evet | `skymail` istemcisinin sırrı; Dokploy'da OpenBao referansı. |
 | `API_URL` | evet | skymail-backend'in sunucudan erişilen adresi. |
+| `ACCOUNT_URL` | | Hesap merkezi adresi; hesap menüsünde "Hesap merkezi" satırı. Boşsa satır çıkmaz. |
 | `CSP_MODE` | | Varsayılan engeller; `report-only` yalnız raporlar (teşhis için). |
 
 Eksik zorunlu değişkenle production süreci başlamaz (`src/instrumentation-node.ts`).

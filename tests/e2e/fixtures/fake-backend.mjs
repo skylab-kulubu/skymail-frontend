@@ -21,6 +21,7 @@ const ADDRESSES = [
   { address: "ayse.yilmaz@yildizskylab.com", owner_sub: "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12", state: "active" },
   { address: "ali.veli@yildizskylab.com", owner_sub: "8d0f5c2e-6b1a-4c3e-9f27-5a1d3b7e9c41", state: "active" },
   { address: "kagan.kivanc@yildizskylab.com", owner_sub: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", state: "active" },
+  { address: "deniz.ak@yildizskylab.com", owner_sub: "3c5e7a9b-2d4f-4b6a-8c0e-1a3b5c7d9e2f", state: "pending" },
   { address: "eski.uye@yildizskylab.com", owner_sub: "5f4e3d2c-1b0a-4f9e-8d7c-6b5a4f3e2d1c", state: "released" },
 ];
 const b64 = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");

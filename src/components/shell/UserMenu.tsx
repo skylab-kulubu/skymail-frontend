@@ -4,8 +4,8 @@
 'use client';
 
 // The account button at the top right, as in every SKY LAB console (the
-// admin panel's UserMenu, by way of SkyNotify): the person, Tema, Çıkış yap.
-// SkyMail has no Hesap merkezi setting yet, so that row is left out.
+// admin panel's UserMenu, by way of SkyNotify): the person, Hesap merkezi
+// (when ACCOUNT_URL is set), Tema, Çıkış yap.
 
 import {
   Avatar,
@@ -15,6 +15,7 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
   MenuItem,
+  MenuLinkItem,
   MenuRadioGroup,
   MenuRadioItem,
   MenuSeparator,
@@ -24,7 +25,7 @@ import {
   useTheme,
   type ThemePreference,
 } from '@skylab-kulubu/skylcn-ui';
-import { ChevronDown, LogOut, Palette } from 'lucide-react';
+import { ChevronDown, LogOut, Palette, UserRound } from 'lucide-react';
 import { useRef } from 'react';
 import { signOutOfKeycloak } from '@/lib/auth/actions';
 
@@ -43,7 +44,16 @@ const AVATAR_TONES = [
 ];
 
 /** The signed-in person at the top right of every page; `email` is the club address when they have one. */
-export function UserMenu({ name: rawName, email }: { name?: string | null; email?: string | null }) {
+export function UserMenu({
+  name: rawName,
+  email,
+  accountUrl,
+}: {
+  name?: string | null;
+  email?: string | null;
+  /** The account center; the row is left out without one. */
+  accountUrl?: string;
+}) {
   const name = rawName?.trim() || 'Kullanıcı';
   const { theme, setTheme } = useTheme();
   // The sign-out is a Server Action; the menu item submits this form.
@@ -69,6 +79,11 @@ export function UserMenu({ name: rawName, email }: { name?: string | null; email
             </div>
           </div>
           <MenuSeparator />
+          {accountUrl ? (
+            <MenuLinkItem href={accountUrl} icon={UserRound}>
+              Hesap merkezi
+            </MenuLinkItem>
+          ) : null}
           <MenuSub>
             <MenuSubTrigger icon={Palette}>Tema</MenuSubTrigger>
             <MenuSubContent>
