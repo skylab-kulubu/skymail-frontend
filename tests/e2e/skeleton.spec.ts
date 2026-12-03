@@ -31,7 +31,7 @@ test("DK reads only", async ({ page, signIn }) => {
 test("someone without a SkyMail role is told so", async ({ page, signIn }) => {
   await signIn("member");
   await page.goto("/");
-  await expect(page.getByRole("alert")).toHaveText("SkyMail'e erişimin yok.");
+  await expect(page.getByRole("region", { name: "SkyMail" }).getByRole("alert")).toHaveText("SkyMail'e erişimin yok.");
 });
 
 test("the session the browser can read carries no token", async ({ page, signIn }) => {
