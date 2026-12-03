@@ -6,15 +6,51 @@
  * reader asks. Links open in a new tab without a way back to this page.
  */
 
-const REMOTE = String.raw`\s*["']?\s*(?:https?:)?\/\/`;
-const REMOTE_IMG_ATTRIBUTE = new RegExp(String.raw`\s(?:src|srcset)\s*=${REMOTE}`, 'i');
-/** `background=` and CSS `url()` that point off this site. */
-const REMOTE_BACKGROUND = [new RegExp(String.raw`\sbackground\s*=${REMOTE}`, 'gi'), new RegExp(String.raw`url\(${REMOTE}`, 'gi')];
+/** The few entities an address can hide behind in an attribute or a style. */
+function decodeEntities(text: string): string {
+  return text
+    .replace(/&#x([0-9a-f]+);?/gi, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);?/g, (_, dec: string) => String.fromCodePoint(Number(dec)))
+    .replace(/&(quot|apos|colon|sol|amp);/gi, (_, name: string) => ({ quot: '"', apos: "'", colon: ':', sol: '/', amp: '&' })[name.toLowerCase()] ?? '');
+}
 
-/** How many remote images the body asks for; the frame's bar says so while they are held back. */
+/** An address off this site: http(s) or protocol-relative. */
+function isRemote(url: string): boolean {
+  return /^\s*(?:https?:)?\/\//i.test(decodeEntities(url));
+}
+
+/** Elements that load an image: img, picture's source, SVG image, a video's poster, an image button. */
+const IMAGE_ELEMENT = /<(img|source|image|video|input)\b[^>]*>/gi;
+const URL_ATTRIBUTE = /\s(src|srcset|poster|href|xlink:href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
+
+function loadsRemote(tag: string): boolean {
+  for (const match of tag.matchAll(URL_ATTRIBUTE)) {
+    const name = match[1].toLowerCase();
+    const value = match[2] ?? match[3] ?? match[4] ?? '';
+    // Every candidate of a srcset counts, not only the first.
+    const urls = name === 'srcset' ? decodeEntities(value).split(',').map((candidate) => candidate.trim().split(/\s+/)[0]) : [value];
+    if (urls.some(isRemote)) return true;
+  }
+  return false;
+}
+
+const QUOTE = String.raw`(?:["']|&quot;|&#0*34;|&#0*39;|&apos;)?`;
+const REMOTE_START = String.raw`\s*${QUOTE}\s*(?:https?:|https?&colon;)?(?:\/\/|&sol;&sol;|&#0*47;&#0*47;)`;
+/** `background=`, CSS `url()` and a string in `image-set()` that point off this site. */
+const REMOTE_BACKGROUND = [
+  new RegExp(String.raw`\sbackground\s*=${REMOTE_START}`, 'gi'),
+  new RegExp(String.raw`url\(${REMOTE_START}`, 'gi'),
+  new RegExp(String.raw`image-set\(\s*(?:["']|&quot;|&#0*34;|&#0*39;|&apos;)\s*(?:https?:)?\/\/`, 'gi'),
+];
+
+/**
+ * How many remote images the body asks for; the frame's bar says so while
+ * they are held back. It is a count for the reader: the frame's policy is
+ * what keeps them out.
+ */
 export function countRemoteImages(html: string): number {
-  const images = (html.match(/<img\b[^>]*>/gi) ?? []).filter((tag) => REMOTE_IMG_ATTRIBUTE.test(tag)).length;
-  return REMOTE_BACKGROUND.reduce((count, pattern) => count + (html.match(pattern)?.length ?? 0), images);
+  const elements = (html.match(IMAGE_ELEMENT) ?? []).filter(loadsRemote).length;
+  return REMOTE_BACKGROUND.reduce((count, pattern) => count + (html.match(pattern)?.length ?? 0), elements);
 }
 
 /**
@@ -44,9 +80,9 @@ const FRAME_STYLE = [
   'a{color:#5b3f8c}',
 ].join('');
 
-/** Every link opens in a new tab without `window.opener`; an earlier `rel` attribute wins in HTML, so ours goes first. */
+/** Every link and image-map area opens in a new tab without `window.opener`; an earlier attribute wins in HTML, so ours goes first. */
 function hardenLinks(html: string): string {
-  return html.replace(/<a\b/gi, '<a rel="noopener noreferrer" target="_blank"');
+  return html.replace(/<(a|area)\b/gi, '<$1 rel="noopener noreferrer" target="_blank"');
 }
 
 function escapeHtml(text: string): string {
@@ -69,6 +105,7 @@ export function frameDocument({ html, text, allowRemoteImages }: FrameDocumentIn
     '<!doctype html><html lang="tr"><head><meta charset="utf-8">',
     `<meta http-equiv="Content-Security-Policy" content="${framePolicy(allowRemoteImages)}">`,
     '<meta name="referrer" content="no-referrer">',
+    '<meta http-equiv="x-dns-prefetch-control" content="off">',
     '<base target="_blank">',
     `<style>${FRAME_STYLE}</style>`,
     `</head><body>${body}</body></html>`,

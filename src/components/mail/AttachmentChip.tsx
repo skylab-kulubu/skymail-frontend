@@ -5,9 +5,15 @@ import { Download, Eye, FileArchive, FileImage, FileText, File as FileIcon, Rota
 import { formatBytes } from './format';
 import type { AttachmentInfo } from './types';
 
-const PREVIEWABLE = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf']);
+const PREVIEWABLE = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 
-/** Images and PDFs open inside the page (SPEC §7.1); SVG never does, it can carry script. */
+/**
+ * Images open inside the page (SPEC §7.1); SVG never does, it can carry
+ * script. A PDF only downloads for now: every response of this site forbids
+ * being framed (X-Frame-Options DENY, frame-ancestors 'none'), and the
+ * preview route that would need an exception comes with the reading screen
+ * (ticket 23).
+ */
 export function isPreviewable(contentType: string): boolean {
   return PREVIEWABLE.has(contentType.toLowerCase().split(';')[0].trim());
 }
@@ -29,7 +35,7 @@ export type AttachmentChipProps = Readonly<{
   progress?: number;
   /** Why the upload failed. */
   error?: string;
-  /** Opens the preview; offered for images and PDFs. */
+  /** Opens the preview; offered for images only (isPreviewable). */
   onPreview?: () => void;
   onRemove?: () => void;
   onRetry?: () => void;
@@ -38,7 +44,7 @@ export type AttachmentChipProps = Readonly<{
 
 /**
  * One attachment as a card: its kind, name and size, then what can be done
- * with it. A received file previews (images, PDFs) and downloads; a file being
+ * with it. A received file downloads, and an image also previews; a file being
  * attached shows its upload's progress, or why it failed with a retry.
  */
 export function AttachmentChip({ attachment, status = 'ready', progress, error, onPreview, onRemove, onRetry, className }: AttachmentChipProps) {
@@ -93,10 +99,9 @@ export type AttachmentPreviewProps = Readonly<{
   onOpenChange: (open: boolean) => void;
 }>;
 
-/** An image or PDF attachment inside the page, with its download beside it. */
+/** An image attachment inside the page, with its download beside it. */
 export function AttachmentPreview({ attachment, onOpenChange }: AttachmentPreviewProps) {
-  const source = attachment ? (attachment.previewHref ?? attachment.href) : undefined;
-  const pdf = attachment?.contentType.toLowerCase().startsWith('application/pdf');
+  const source = attachment && isPreviewable(attachment.contentType) ? (attachment.previewHref ?? attachment.href) : undefined;
   return (
     <Dialog open={attachment !== null} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-3xl">
@@ -105,12 +110,8 @@ export function AttachmentPreview({ attachment, onOpenChange }: AttachmentPrevie
         </DialogHeader>
         <DialogBody className="flex flex-col gap-3">
           {source && attachment ? (
-            pdf ? (
-              <iframe src={source} title={attachment.name} className="h-[70vh] w-full rounded-md border border-border bg-white" />
-            ) : (
-              // eslint-disable-next-line @next/next/no-img-element -- an attachment from this site, not a page image
-              <img src={source} alt={attachment.name} className="mx-auto max-h-[70vh] max-w-full rounded-md object-contain" />
-            )
+            // eslint-disable-next-line @next/next/no-img-element -- an attachment from this site, not a page image
+            <img src={source} alt={attachment.name} className="mx-auto max-h-[70vh] max-w-full rounded-md object-contain" />
           ) : null}
           {attachment?.href ? (
             <Button variant="outline" size="sm" className="self-end" render={<a href={attachment.href} download={attachment.name} />} nativeButton={false}>

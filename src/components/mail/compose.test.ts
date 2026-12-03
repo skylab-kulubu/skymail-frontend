@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { draftProblems, draftProblemText, MAX_MESSAGE_BYTES, sanitizeSignature, signatureBlock, type ComposerDraft } from './compose';
+import { draftProblems, draftProblemText, MAX_MESSAGE_BYTES, sanitizeEditorHtml, sanitizeSignature, signatureBlock, type ComposerDraft } from './compose';
 
 const draft = (patch: Partial<ComposerDraft> = {}): ComposerDraft => ({
   from: 'ayse.yilmaz@yildizskylab.com',
@@ -41,8 +41,8 @@ describe('the signature', () => {
     );
   });
 
-  it('drops scripts, handlers, styles and unsafe links, keeping their text escaped', () => {
-    assert.equal(sanitizeSignature('<script>alert(1)</script>'), 'alert(1)');
+  it('drops scripts with their content, and handlers, styles and unsafe links, keeping other text escaped', () => {
+    assert.equal(sanitizeSignature('<script>alert(1)</script>'), '');
     assert.equal(sanitizeSignature('<img src=x onerror=alert(1)>Ad'), 'Ad');
     assert.equal(sanitizeSignature('<a href="javascript:alert(1)">x</a>'), '<a>x</a>');
     assert.equal(sanitizeSignature('<b style="color:red">x</b>'), '<b>x</b>');
@@ -52,5 +52,25 @@ describe('the signature', () => {
   it('sits in its own block under the text', () => {
     assert.equal(signatureBlock('<b>SKY LAB</b>'), '<div data-signature="">--<br><b>SKY LAB</b></div>');
     assert.equal(signatureBlock(undefined), '<div data-signature=""></div>');
+  });
+});
+
+describe('the starting text of the writing window', () => {
+  it('keeps quotes, lists, emphasis and links, without any attribute', () => {
+    assert.equal(
+      sanitizeEditorHtml('<blockquote style="x"><p class="q">Merhaba <b>Ece</b></p><ul><li>bir</li></ul><a href="https://ornek.com" target="_top">bağ</a></blockquote>'),
+      '<blockquote><p>Merhaba <b>Ece</b></p><ul><li>bir</li></ul><a href="https://ornek.com">bağ</a></blockquote>',
+    );
+  });
+
+  it('drops images, styles, scripts, frames, forms and handlers', () => {
+    assert.equal(sanitizeEditorHtml('<img src="https://iz.example/p.gif">a'), 'a');
+    assert.equal(sanitizeEditorHtml('<style>body{background:url(https://iz.example)}</style>b'), 'b');
+    assert.equal(sanitizeEditorHtml('<script>alert(1)</script><SCRIPT >x</SCRIPT >c'), 'c');
+    assert.equal(sanitizeEditorHtml('<iframe src="https://x"></iframe><svg onload=alert(1)><image href="https://x"/></svg>d'), 'd');
+    assert.equal(sanitizeEditorHtml('<div onmouseover="alert(1)">e</div>'), '<div>e</div>');
+    assert.equal(sanitizeEditorHtml('<form action="https://x"><input value="y"></form>f'), 'f');
+    assert.equal(sanitizeEditorHtml('<a href=" JaVaScRiPt:alert(1)">g</a>'), '<a>g</a>');
+    assert.equal(sanitizeEditorHtml('<!-- <img src=x onerror=alert(1)> -->h'), '&lt;!--  --&gt;h');
   });
 });

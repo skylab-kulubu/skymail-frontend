@@ -193,16 +193,18 @@ describe('SafeHtmlFrame', () => {
 describe('AttachmentChip', () => {
   const file = { name: 'sunum.pdf', size: 2_480_000, contentType: 'application/pdf', href: '/ek/1' };
 
-  it('previews images and PDFs only, never SVG', () => {
+  it('previews images only: never SVG, and a PDF downloads (this site cannot be framed)', () => {
     assert.equal(isPreviewable('image/png'), true);
-    assert.equal(isPreviewable('application/pdf; name=x'), true);
+    assert.equal(isPreviewable('image/JPEG; name=x'), true);
+    assert.equal(isPreviewable('application/pdf'), false);
     assert.equal(isPreviewable('image/svg+xml'), false);
     assert.equal(isPreviewable('application/zip'), false);
   });
 
-  it('offers preview and download for a received file', () => {
+  it('offers download for a received PDF, and preview for an image', () => {
     const html = render(<AttachmentChip attachment={file} onPreview={() => undefined} />);
-    assert.match(html, /aria-label="Ön izle: sunum.pdf"/);
+    assert.ok(!html.includes('Ön izle'));
+    assert.match(render(<AttachmentChip attachment={{ ...file, name: 'afis.png', contentType: 'image/png' }} onPreview={() => undefined} />), /aria-label="Ön izle: afis.png"/);
     assert.match(html, /href="\/ek\/1"[^>]*download="sunum.pdf"|download="sunum.pdf"[^>]*href="\/ek\/1"/);
     assert.match(html, /2,4 MB/);
   });

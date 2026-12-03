@@ -2,14 +2,16 @@
 
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle, Kbd } from '@skylab-kulubu/skylcn-ui';
 import { useEffect, useRef } from 'react';
-import { isEditableTarget, MAIL_SHORTCUTS, mailShortcut, type MailShortcutAction } from './shortcuts';
+import { insideModal, isEditableTarget, MAIL_SHORTCUTS, mailShortcut, modalOpen, type MailShortcutAction } from './shortcuts';
 
 export type MailShortcutHandlers = Partial<Record<MailShortcutAction, () => void>>;
 
 /**
  * Listens for the mail keys on the whole page (shortcuts.ts). A key with no
  * handler does nothing and is left to the browser; one with a handler is
- * taken, so "/" does not also open the browser's find bar.
+ * taken, so "/" does not also open the browser's find bar. Nothing fires
+ * while a dialog is open; pass `enabled = false` while the writing window is
+ * open, so a stray key never files the message behind the draft.
  */
 export function useMailShortcuts(handlers: MailShortcutHandlers, enabled = true) {
   const current = useRef(handlers);
@@ -27,6 +29,7 @@ export function useMailShortcuts(handlers: MailShortcutHandlers, enabled = true)
         altKey: event.altKey,
         composing: event.isComposing,
         editable: isEditableTarget(event.target as HTMLElement | null),
+        modal: insideModal(event.target as HTMLElement | null) || modalOpen(document),
       });
       const handler = action ? current.current[action] : undefined;
       if (!handler) return;

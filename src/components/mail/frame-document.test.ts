@@ -30,11 +30,30 @@ describe('the message frame', () => {
     assert.equal(countRemoteImages('<p>Merhaba</p>'), 0);
   });
 
+  it('finds remote images in every place a body can ask for one', () => {
+    const cases: [string, number][] = [
+      ['<picture><source srcset="https://a.example/x.webp"><img src="cid:x"></picture>', 1],
+      ['<img src="cid:x" srcset="cid:y 1x, https://a.example/x2.png 2x">', 1],
+      ['<div style="background:url(&quot;https://a.example/z.png&quot;)">', 1],
+      ['<div style="background-image:url(&#39;//a.example/z.png&#39;)">', 1],
+      ['<video poster="https://a.example/p.jpg"></video>', 1],
+      ['<svg><image href="https://a.example/s.png"/></svg>', 1],
+      ['<svg><image xlink:href="//a.example/s.png"/></svg>', 1],
+      ['<div style="background-image:image-set(\'https://a.example/a.png\' 1x)">', 1],
+      ['<img src="https&colon;//a.example/x.png">', 1],
+      ['<img src="&#104;ttps://a.example/x.png">', 1],
+      ['<a href="https://ornek.com">bağ</a><img src="cid:logo">', 0],
+    ];
+    for (const [html, count] of cases) assert.equal(countRemoteImages(html), count, html);
+  });
+
   it('opens every link in a new tab without a way back', () => {
     const doc = frameDocument({ html: '<a href="https://ornek.com" rel="opener">x</a>', allowRemoteImages: false });
     assert.match(doc, /<a rel="noopener noreferrer" target="_blank" href="https:\/\/ornek.com" rel="opener">/);
     assert.match(doc, /<base target="_blank">/);
     assert.match(doc, /<meta name="referrer" content="no-referrer">/);
+    assert.match(doc, /<meta http-equiv="x-dns-prefetch-control" content="off">/);
+    assert.match(frameDocument({ html: '<map><area href="https://ornek.com"></map>', allowRemoteImages: false }), /<area rel="noopener noreferrer" target="_blank" href=/);
   });
 
   it('puts the policy first in the head', () => {

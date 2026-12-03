@@ -59,8 +59,12 @@ export function asRecipient(address: MailAddress): ComposerRecipient {
   return { ...address, valid: true };
 }
 
-const ALLOWED_TAGS = new Set(['b', 'strong', 'i', 'em', 'u', 'a', 'br', 'p', 'div', 'span']);
+const SIGNATURE_TAGS: ReadonlySet<string> = new Set(['b', 'strong', 'i', 'em', 'u', 'a', 'br', 'p', 'div', 'span']);
+/** What the editor takes in its starting text: the signature's tags, quotes and lists. */
+const BODY_TAGS: ReadonlySet<string> = new Set([...SIGNATURE_TAGS, 'blockquote', 'ul', 'ol', 'li']);
 const SAFE_HREF = /^(?:https?:|mailto:)/i;
+/** Elements whose content is not text a reader should see. */
+const DROPPED_WITH_CONTENT = /<(script|style|template|noscript|iframe|object|svg|math|title|head)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
 
 function escapeText(text: string): string {
   return text.replace(/&(?!(?:[a-z]+|#\d+|#x[0-9a-f]+);)/gi, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -71,21 +75,23 @@ function escapeAttribute(text: string): string {
 }
 
 /**
- * A signature's limited HTML (SPEC §7.2: bold, italic, link, line): the tags
- * above without attributes, links with an http(s) or mailto address only.
- * Anything else is dropped as a tag and kept as text. The server stores
- * signatures filtered already; this keeps the editor safe on its own.
+ * Untrusted HTML cut down to `tags` with no attributes at all, except an
+ * http(s) or mailto `href` on links: no style, image, event handler or
+ * other address can reach the page. Any other tag is dropped and its text
+ * kept, escaped; script-like elements go with their content. Comments and
+ * declarations become text.
  */
-export function sanitizeSignature(html: string): string {
+export function sanitizeLimitedHtml(html: string, tags: ReadonlySet<string>): string {
+  const source = html.replace(DROPPED_WITH_CONTENT, '');
   const out: string[] = [];
   const tag = /<(\/?)([a-zA-Z][a-zA-Z0-9]*)\b([^<>]*)>/g;
   let last = 0;
-  for (let match = tag.exec(html); match; match = tag.exec(html)) {
-    out.push(escapeText(html.slice(last, match.index)));
+  for (let match = tag.exec(source); match; match = tag.exec(source)) {
+    out.push(escapeText(source.slice(last, match.index)));
     last = tag.lastIndex;
     const [, closing, rawName, attributes] = match;
     const name = rawName.toLowerCase();
-    if (!ALLOWED_TAGS.has(name)) continue;
+    if (!tags.has(name)) continue;
     if (closing) {
       if (name !== 'br') out.push(`</${name}>`);
       continue;
@@ -98,8 +104,25 @@ export function sanitizeSignature(html: string): string {
     }
     out.push(`<${name}>`);
   }
-  out.push(escapeText(html.slice(last)));
+  out.push(escapeText(source.slice(last)));
   return out.join('');
+}
+
+/**
+ * A signature's limited HTML (SPEC §7.2: bold, italic, link, line). The
+ * server stores signatures filtered already; this keeps the editor safe on
+ * its own.
+ */
+export function sanitizeSignature(html: string): string {
+  return sanitizeLimitedHtml(html, SIGNATURE_TAGS);
+}
+
+/**
+ * The writing window's starting text (a reply's quote, a draft read back):
+ * untrusted, so only text, lines, emphasis, links, quotes and lists stay.
+ */
+export function sanitizeEditorHtml(html: string): string {
+  return sanitizeLimitedHtml(html, BODY_TAGS);
 }
 
 /** The signature block the editor holds under the text; the window swaps it when Kimden changes. */

@@ -1,7 +1,8 @@
 /**
  * The mail keys (SPEC §12: j/k, e, r, a, f, s, #, / and ? for the list of
  * them), as Gmail and Outlook web use them. A key does nothing while the
- * person types in a box or holds Ctrl, ⌘ or Alt.
+ * person types in a box, holds Ctrl, ⌘ or Alt, or has a dialog open: an
+ * attachment's preview must not archive the message behind it.
  */
 
 export type MailShortcutAction = 'next' | 'previous' | 'archive' | 'reply' | 'replyAll' | 'forward' | 'star' | 'trash' | 'search' | 'help';
@@ -33,11 +34,13 @@ export type ShortcutKey = Readonly<{
   editable?: boolean;
   /** Whether an IME is composing (event.isComposing). */
   composing?: boolean;
+  /** Whether a dialog is open or focus is in one (modalOpen, insideModal). */
+  modal?: boolean;
 }>;
 
 /** The action a key press asks for, or null. Shift is allowed: # and ? need it. */
-export function mailShortcut({ key, ctrlKey, metaKey, altKey, editable, composing }: ShortcutKey): MailShortcutAction | null {
-  if (ctrlKey || metaKey || altKey || editable || composing) return null;
+export function mailShortcut({ key, ctrlKey, metaKey, altKey, editable, composing, modal }: ShortcutKey): MailShortcutAction | null {
+  if (ctrlKey || metaKey || altKey || editable || composing || modal) return null;
   return BY_KEY.get(key) ?? BY_KEY.get(key.toLowerCase()) ?? null;
 }
 
@@ -53,4 +56,17 @@ export function isEditableTarget(target: EditableLike): boolean {
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
   const role = target.getAttribute?.('role');
   return role ? TEXT_ROLES.has(role) : false;
+}
+
+/** A dialog, an alert dialog or anything marked modal: the keys belong to it, not to the message behind it. */
+export const MODAL_SELECTOR = '[role="dialog"], [role="alertdialog"], [aria-modal="true"]';
+
+/** Whether `target` sits in a dialog. */
+export function insideModal(target: { closest?: (selector: string) => unknown } | null): boolean {
+  return Boolean(target?.closest?.(MODAL_SELECTOR));
+}
+
+/** Whether the page shows a dialog (an attachment's preview, a question) anywhere. */
+export function modalOpen(root: { querySelector: (selector: string) => unknown } | null): boolean {
+  return Boolean(root?.querySelector(MODAL_SELECTOR));
 }

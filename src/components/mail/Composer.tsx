@@ -13,7 +13,7 @@ import { Bold, Italic, Link2, List, Paperclip, Send, Trash2, X, type LucideIcon 
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { ParsedRecipient } from './addresses';
 import { AttachmentChip, type AttachmentChipStatus } from './AttachmentChip';
-import { draftProblems, draftProblemText, sanitizeSignature, signatureBlock, type ComposerDraft } from './compose';
+import { draftProblems, draftProblemText, sanitizeEditorHtml, sanitizeSignature, signatureBlock, type ComposerDraft } from './compose';
 import { fullAddress } from './format';
 import { RecipientInput } from './RecipientInput';
 import type { MailAddress } from './types';
@@ -33,6 +33,11 @@ export type ComposerProps = Readonly<{
   title: string;
   /** The addresses this person may send from (SPEC §7.1): their own, and info@ in the team box. */
   fromOptions: readonly MailAddress[];
+  /**
+   * Where the draft starts. `bodyHtml` is untrusted HTML (a quoted message, a
+   * draft read back): the window keeps only text, lines, emphasis, links,
+   * quotes and lists of it (sanitizeEditorHtml) before it reaches the page.
+   */
   initial: Partial<Omit<ComposerDraft, 'bodyHtml'>> & { from: string; bodyHtml?: string };
   /** Signatures by sender address (SPEC §7.2); the body's signature follows Kimden. */
   signatures?: Readonly<Record<string, string>>;
@@ -131,7 +136,7 @@ export function Composer({
   // The text is the editor's own once it is on screen: set once, then read back on every input.
   useEffect(() => {
     if (!editor.current) return;
-    const body = initial.bodyHtml ?? '<div><br></div>';
+    const body = initial.bodyHtml ? sanitizeEditorHtml(initial.bodyHtml) : '<div><br></div>';
     editor.current.innerHTML = `${body}${signatureBlock(signatures[firstFrom.current])}`;
     // Only the first render's body and signature belong here; later changes are the editor's.
     // eslint-disable-next-line react-hooks/exhaustive-deps

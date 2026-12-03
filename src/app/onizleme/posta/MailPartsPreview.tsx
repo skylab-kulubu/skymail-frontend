@@ -117,7 +117,7 @@ export function MailPartsPreview({ screen }: { screen: PreviewScreen }) {
       search: () => search.current?.focus(),
       help: () => setHelp(true),
     },
-    !help,
+    !help && compose === null,
   );
 
   const counts = { personal: { inbox: unreadCount(lists.personal), drafts: 1 }, team: { open: unreadCount(lists.team) } };

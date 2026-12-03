@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { isEditableTarget, MAIL_SHORTCUTS, mailShortcut } from './shortcuts';
+import { insideModal, isEditableTarget, MAIL_SHORTCUTS, mailShortcut, MODAL_SELECTOR, modalOpen } from './shortcuts';
 
 describe('the mail keys', () => {
   it('maps j/k, e, r, a, f, s, #, / and ?', () => {
@@ -27,6 +27,17 @@ describe('the mail keys', () => {
     assert.equal(mailShortcut({ key: 'r', ctrlKey: true }), null);
     assert.equal(mailShortcut({ key: 'r', metaKey: true }), null);
     assert.equal(mailShortcut({ key: 'r', altKey: true }), null);
+  });
+
+  it('does nothing while a dialog is open or has focus', () => {
+    assert.equal(mailShortcut({ key: 'e', modal: true }), null);
+    assert.equal(mailShortcut({ key: '#', modal: true }), null);
+    const inDialog = { closest: (selector: string) => (selector === MODAL_SELECTOR ? {} : null) };
+    assert.equal(insideModal(inDialog), true);
+    assert.equal(insideModal({ closest: () => null }), false);
+    assert.equal(insideModal(null), false);
+    assert.equal(modalOpen({ querySelector: (selector: string) => (selector.includes('aria-modal') ? {} : null) }), true);
+    assert.equal(modalOpen({ querySelector: () => null }), false);
   });
 
   it('lists every action once in the help', () => {
