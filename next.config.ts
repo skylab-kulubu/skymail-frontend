@@ -30,8 +30,14 @@ const nextConfig: NextConfig = {
   // `page.dev.tsx` is a page under `next dev` only: the mail parts' preview
   // (src/app/onizleme) never reaches a production build.
   pageExtensions: process.env.NODE_ENV === "development" ? ["dev.tsx", "tsx", "ts"] : ["tsx", "ts"],
-  // skylcn-ui's entry re-exports every component; import only the ones a page uses.
-  experimental: { optimizePackageImports: ["@skylab-kulubu/skylcn-ui"] },
+  experimental: {
+    // skylcn-ui's entry re-exports every component; import only the ones a page uses.
+    optimizePackageImports: ["@skylab-kulubu/skylcn-ui"],
+    // The proxy (src/proxy.ts) buffers a request's body for the route behind it
+    // and silently cuts it past this: a send (POST /api/mail/v1/me/messages)
+    // carries up to 25 MB of attachments (src/lib/send.ts MAX_SEND_REQUEST_BYTES).
+    proxyClientMaxBodySize: "32mb",
+  },
   // The workspace above this repo holds other lockfiles; pin the root.
   outputFileTracingRoot: process.cwd(),
   turbopack: { root: process.cwd() },

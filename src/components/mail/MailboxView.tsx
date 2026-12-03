@@ -14,6 +14,7 @@ import { AppShellFill, Button, ConfirmDialog, Notice, Pagination, SearchInput, S
 import { CircleAlert, MailX, SearchX, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type FormEvent } from 'react';
+import { FEATURES } from '@/lib/features';
 import { EMPTY_QUERY, filterCount, mailHref, pageCount, type MailQuery } from '@/lib/mail-query';
 import { actionFailureText, type ActionOutcome, type StateAction } from '@/lib/mail-state';
 import { MailActiveFilters, MailFilterButton } from './MailFilters';
@@ -273,7 +274,7 @@ export function MailboxView({ label, view, path, query, list, conversation, conv
           <ReadingPane
             messages={messages}
             subject={subject}
-            state={{ box: 'personal', starred: starredOpen, readOnly: !writable, inTrash: view === 'trash', inArchive: view === 'archive', replies: false }}
+            state={{ box: 'personal', starred: starredOpen, readOnly: !writable, inTrash: view === 'trash', inArchive: view === 'archive', replies: FEATURES.replies }}
             onAction={(action) => void onAction(action)}
             onBack={close}
             renderBody={renderBody}
