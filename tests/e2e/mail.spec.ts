@@ -222,7 +222,10 @@ test("the file route passes only a message, an attachment or a remote image", as
     }
   }
   expect((await page.request.get("/api/mail/v1/me/messages/1002", { headers: { "Sec-Fetch-Site": "same-origin" } })).status()).toBe(200);
-  expect((await page.request.get("/api/mail/v1/me/messages/1002/attachments/%2e%2e")).status()).toBe(404);
+  // A dot segment the URL parser keeps (an encoded slash between) is refused; %2e%2e alone the parser resolves before it is sent.
+  for (const id of ["..%2f..", "%252e%252e", "AAA%2f..%2fBBB"]) {
+    expect((await page.request.get(`/api/mail/v1/me/messages/1002/attachments/${id}`)).status(), id).toBe(404);
+  }
     // Each answer carries a policy of its own, never the page's (which would drop the backend's sandbox).
   const message = await page.request.get("/api/mail/v1/me/messages/1002");
   expect(message.status()).toBe(200);
