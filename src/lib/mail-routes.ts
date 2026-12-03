@@ -51,6 +51,15 @@ export function decodePathPart(part: string): string | null {
   }
 }
 
+/**
+ * Whether a path is not valid percent-encoding (`/people/%E0`). Next.js's
+ * production server answers such a path with a bare 500 before any page
+ * runs, so the proxy refuses it first with 400.
+ */
+export function isMalformedPath(pathname: string): boolean {
+  return pathname.split('/').some((part) => decodePathPart(part) === null);
+}
+
 /** Where `pathname` is; null for an address SkyMail does not have. */
 export function locate(pathname: string): MailLocation | null {
   const parts = pathname.split('/').filter(Boolean);

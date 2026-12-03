@@ -142,9 +142,9 @@ test("an address SkyMail does not have is 404, a malformed one never 500", async
     const response = await page.goto(path);
     expect(response?.status(), path).toBe(404);
   }
-  // A segment that is not valid percent-encoding is refused, never a 500.
-  for (const path of ["/people/%E0", "/people/%E0/inbox"]) {
-    const response = await page.goto(path);
-    expect([400, 404], path).toContain(response?.status());
+  // A segment that is not valid percent-encoding is refused (proxy, 400), never a 500.
+  for (const path of ["/people/%E0", "/people/%E0/inbox", "/threads/%E0"]) {
+    const response = await page.request.get(path);
+    expect(response.status(), path).toBe(400);
   }
 });

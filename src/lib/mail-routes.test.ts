@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { accessOf, ROLE } from './access';
-import { homePath, locate, searchPath, viewHref } from './mail-routes';
+import { homePath, isMalformedPath, locate, searchPath, viewHref } from './mail-routes';
 
 const ACTIVE = { address: 'ayse.yilmaz@yildizskylab.com', state: 'active' } as const;
 
@@ -30,6 +30,15 @@ describe('the mail addresses', () => {
     assert.equal(locate('/people/x/open'), null);
     assert.equal(locate('/people/%E0/inbox'), null);
     assert.equal(locate('/nowhere'), null);
+  });
+
+  it('tell a path that is not valid percent-encoding', () => {
+    assert.equal(isMalformedPath('/people/%E0'), true);
+    assert.equal(isMalformedPath('/people/%E0/inbox'), true);
+    assert.equal(isMalformedPath('/threads/%'), true);
+    assert.equal(isMalformedPath('/people/a%20b/inbox'), false);
+    assert.equal(isMalformedPath('/people/Hesab%C4%B1n/inbox'), false);
+    assert.equal(isMalformedPath('/'), false);
   });
 
   it('land each person on their first box', () => {
