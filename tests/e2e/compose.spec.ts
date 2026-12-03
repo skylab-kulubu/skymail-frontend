@@ -153,7 +153,7 @@ test("an unclear send is never sent again; a blocked file is named", async ({ pa
   await page.getByRole("textbox", { name: "Konu" }).fill("e2e: belirsiz");
   await sendButton(page).click();
   await expect(outcome(page)).toHaveText("Gönderim durumu belirsiz; Gönderilmiş’e bak.");
-  await expect(page.getByRole("link", { name: "Gönderilmiş", exact: true })).toHaveAttribute("href", "/sent");
+  await expect(page.getByRole("main").getByRole("link", { name: "Gönderilmiş", exact: true })).toHaveAttribute("href", "/sent");
   await expect(page.getByRole("button", { name: /^(Yeniden dene|Gönder)/ })).toHaveCount(0);
   await page.waitForTimeout(3500);
   const unclear = await sendsOf(page, "e2e: belirsiz");
