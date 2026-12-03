@@ -27,6 +27,9 @@ const nextConfig: NextConfig = {
   // instead of mixing two builds' chunks and action IDs.
   deploymentId: process.env.SKYMAIL_BUILD_ID || undefined,
   poweredByHeader: false,
+  // `page.dev.tsx` is a page under `next dev` only: the mail parts' preview
+  // (src/app/onizleme) never reaches a production build.
+  pageExtensions: process.env.NODE_ENV === "development" ? ["dev.tsx", "tsx", "ts"] : ["tsx", "ts"],
   // skylcn-ui's entry re-exports every component; import only the ones a page uses.
   experimental: { optimizePackageImports: ["@skylab-kulubu/skylcn-ui"] },
   // The workspace above this repo holds other lockfiles; pin the root.

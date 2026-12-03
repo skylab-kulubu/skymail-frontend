@@ -38,9 +38,15 @@ yarn dev                      # http://localhost:3000
 
 Arka uç için skymail-backend'i yerelde `SKYMAIL_GRAPH=fake` ile çalıştır ve `API_URL`'yi ona ver.
 
+## Posta parçaları
+
+Posta arayüzünün parçaları `src/components/mail/` altında, skylcn-ui'nin var olan parçalarıyla yazıldı (ADR-0100 karar 11; skylcn-ui'ye posta parçası eklenmez): klasör menüsü (`MailFolderNav`), ileti satırı ve listesi (`MessageRow`, `MessageList`), konuşma (`ThreadView`), okuma bölmesi ve komut çubuğu (`ReadingPane`), gövde çerçevesi (`SafeHtmlFrame`: `sandbox`, betik yok, uzak görseller istenene kadar kapalı), adres rozeti (`AddressChip`), alıcı kutusu (`RecipientInput`), yazma penceresi (`Composer`), ek (`AttachmentChip`) ve klavye kısayolları (`useMailShortcuts`, `ShortcutHelp`).
+
+Sahte veriyle önizleme yalnız `yarn dev`'de: `/onizleme/posta?ekran=liste|okuma|ekip|yazma|kisayollar` (`page.dev.tsx`; `next.config.ts` `pageExtensions`, production derlemesine girmez).
+
 ## Testler
 
-- `yarn typecheck`, `yarn lint`, `yarn test` (birim, `src/**/*.test.ts`).
+- `yarn typecheck`, `yarn lint`, `yarn test` (birim, `src/**/*.test.ts` ve `*.test.tsx`; parçalar `react-dom/server` ile çizilip denetlenir).
 - `yarn test:e2e`: Playwright; site production derlemesiyle koşar, sunucusu sahte bir skymail-backend'i çağırır (`tests/e2e/fixtures/fake-backend.mjs`), oturum Keycloak'sız üretilir. Keycloak ya da gerçek Graph'a hiç gidilmez.
 
 ## CI ve yayın
