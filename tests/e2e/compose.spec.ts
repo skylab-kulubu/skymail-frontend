@@ -97,10 +97,11 @@ test("YK writes from their own address until info@ sending is there; without one
   await expect(page.getByRole("button", { name: "Taslağı sil" })).toHaveCount(0);
 });
 
-test("YK without an address is told info@ sending is not open yet", async ({ page, signIn }) => {
+test("YK without an address has no Yeni posta until info@ sending is there", async ({ page, signIn }) => {
   await signIn("ykNoAddress");
   await page.goto("/compose");
-  await expect(page.getByRole("heading", { name: "info@ adına gönderim henüz açılmadı." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Bu sayfayı açma yetkin yok." })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Yeni posta" })).toHaveCount(0);
 });
 
 test("the limits and Exchange's refusal are said in Turkish; a changed message gets a new key", async ({ page, signIn }) => {

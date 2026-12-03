@@ -59,8 +59,8 @@ test("a YK member without an address lands in the team box and is told the addre
   await page.goto("/inbox");
   await expect(page.getByRole("heading", { name: "Adresin henüz atanmadı." })).toBeVisible();
   await expect(page.getByText("Salt okur")).toHaveCount(0);
-  // As info@ they still write.
-  await expect(page.getByRole("link", { name: "Yeni posta" })).toBeVisible();
+  // Sending as info@ waits for skymail-backend (ticket 18): no "Yeni posta" that leads nowhere.
+  await expect(page.getByRole("link", { name: "Yeni posta" })).toHaveCount(0);
 });
 
 test("someone with an address and no role gets Benim postalarım alone", async ({ page, signIn }) => {

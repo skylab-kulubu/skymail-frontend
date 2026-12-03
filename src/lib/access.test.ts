@@ -23,6 +23,11 @@ describe('the capability list', () => {
     assert.equal(can(ykWithoutAddress, 'teamWrite'), true);
   });
 
+  it('gives YK without an address no "Yeni posta" until info@ sending is there (ticket 18)', () => {
+    assert.equal(can(ykWithoutAddress, 'compose'), false);
+    assert.equal(can(ykWithoutAddress, 'settings'), true);
+  });
+
   it('says a pending address is not there yet, with or without a role', () => {
     const pending = accessOf({ roles: [ROLE.use, ROLE.manage], address: PENDING });
     assert.equal(can(pending, 'ownMail'), false);
