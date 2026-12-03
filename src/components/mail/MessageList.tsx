@@ -1,19 +1,25 @@
 'use client';
 
 import { BulkBar, Button, Checkbox, StateCard } from '@skylab-kulubu/skylcn-ui';
-import { Archive, MailCheck, Trash2, type LucideIcon } from 'lucide-react';
+import { Archive, ArchiveRestore, MailCheck, Star, Trash2, Undo2, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { MessageRow } from './MessageRow';
 import type { MessageSummary } from './types';
 
-/** What may be done to several messages at once (SPEC §12: archive, read, trash). */
-export type BulkAction = 'archive' | 'markRead' | 'trash';
+/** What may be done to several messages at once (SPEC §12: archive, read, trash; ticket 23: star). */
+export type BulkAction = 'archive' | 'unarchive' | 'markRead' | 'star' | 'trash' | 'restore';
 
-const BULK_ACTIONS: readonly { action: BulkAction; label: string; icon: LucideIcon }[] = [
-  { action: 'archive', label: 'Arşivle', icon: Archive },
-  { action: 'markRead', label: 'Okundu yap', icon: MailCheck },
-  { action: 'trash', label: 'Çöpe at', icon: Trash2 },
-];
+const BULK_LABELS: Record<BulkAction, { label: string; icon: LucideIcon }> = {
+  archive: { label: 'Arşivle', icon: Archive },
+  unarchive: { label: 'Gelen kutusuna taşı', icon: ArchiveRestore },
+  markRead: { label: 'Okundu yap', icon: MailCheck },
+  star: { label: 'Yıldızla', icon: Star },
+  trash: { label: 'Çöpe at', icon: Trash2 },
+  restore: { label: 'Çöpten çıkar', icon: Undo2 },
+};
+
+/** The bulk bar's actions unless a view gives its own. */
+export const DEFAULT_BULK_ACTIONS: readonly BulkAction[] = ['archive', 'markRead', 'trash'];
 
 export type MessageListProps = Readonly<{
   /** The view's name, the list's accessible name. */
@@ -28,9 +34,13 @@ export type MessageListProps = Readonly<{
   onSelectedChange?: (ids: Set<string>) => void;
   onStarredChange?: (id: string, starred: boolean) => void;
   onBulkAction?: (action: BulkAction, ids: string[]) => void;
+  /** The bulk bar's actions, in order; DEFAULT_BULK_ACTIONS when left out. */
+  bulkActions?: readonly BulkAction[];
   showRecipients?: boolean;
   /** Above the rows, beside the select-all box: search, filters. */
   toolbar?: ReactNode;
+  /** Under the toolbar, over the rows: the filters that are on. */
+  belowToolbar?: ReactNode;
   emptyTitle?: string;
   emptyIcon?: LucideIcon;
   now?: Date;
@@ -55,8 +65,10 @@ export function MessageList({
   onSelectedChange,
   onStarredChange,
   onBulkAction,
+  bulkActions = DEFAULT_BULK_ACTIONS,
   showRecipients = false,
   toolbar,
+  belowToolbar,
   emptyTitle = 'Burada ileti yok',
   emptyIcon,
   now,
@@ -95,6 +107,7 @@ export function MessageList({
         ) : null}
         <div className="flex min-w-0 flex-1 items-center gap-2">{toolbar}</div>
       </div>
+      {belowToolbar}
       {messages.length === 0 ? (
         <StateCard title={emptyTitle} icon={emptyIcon} level={3} className="py-16" />
       ) : (
@@ -120,11 +133,14 @@ export function MessageList({
       )}
       {onBulkAction && onSelectedChange ? (
         <BulkBar count={selected.size} onClear={() => onSelectedChange(new Set())}>
-          {BULK_ACTIONS.map(({ action, label: actionLabel, icon: Icon }) => (
-            <Button key={action} size="sm" variant="outline" onClick={() => onBulkAction(action, [...selected])}>
-              <Icon aria-hidden /> {actionLabel}
-            </Button>
-          ))}
+          {bulkActions.map((action) => {
+            const { label: actionLabel, icon: Icon } = BULK_LABELS[action];
+            return (
+              <Button key={action} size="sm" variant="outline" onClick={() => onBulkAction(action, [...selected])}>
+                <Icon aria-hidden /> {actionLabel}
+              </Button>
+            );
+          })}
         </BulkBar>
       ) : null}
     </section>

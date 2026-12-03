@@ -4,7 +4,7 @@ SkyMail'in ön yüzü: YK üyelerinin kulüp adresleri (`ad.soyad@yildizskylab.c
 
 Next.js + Auth.js (next-auth v5) + `@skylab-kulubu/skylcn-ui` 0.3.0-onizleme.1 (skylcn-ui'nin tek yayımlanmış sürümü, GitHub sürüm paketi). Görünen ad her yerde **SkyMail**.
 
-Bu sürümde giriş, çıkış, sağlık ucu ve posta kabuğu (menü, yetki, rotalar) var. Listeler, okuma ve yazma sıradaki biletlerle gelir (23, 24, 25); o sayfalar şimdilik "Bu görünüm henüz hazır değil." der.
+Bu sürümde giriş, çıkış, sağlık ucu, posta kabuğu (menü, yetki, rotalar) ve "Benim postalarım" (liste, okuma, durumlar, arama; DK'nın salt okur görünümü) var. Yazma (24) ve info@ / Sahipsiz (25) sıradaki biletlerle gelir; o sayfalar şimdilik "Bu görünüm henüz hazır değil." der.
 
 ## Kabuk ve yetki
 
@@ -15,12 +15,23 @@ Kim neyi görür tek yerde: `src/lib/access.ts` (yetenek listesi). Bileşenler r
 | Etkin kulüp adresi olan (rolü olsun olmasın) | Benim postalarım |
 | `skymail:use`, adresi yok ya da henüz etkin değil | Benim postalarım: "Adresin henüz atanmadı." |
 | YK (`skymail:manage`) | info@ / Sahipsiz, Adresler; Yeni posta, Ayarlar |
-| DK (`skymail:read`) | Kişiler (etkin adresi olan herkes, salt okur), info@ / Sahipsiz (salt okur); üstte "Salt okur" |
+| DK (`skymail:read`) | Kişiler (`GET /v1/people`: etkin adresi olan herkes, salt okur), info@ / Sahipsiz (salt okur); üstte "Salt okur" |
 | Ne rolü ne adresi olan | 403 sayfası |
 
 DK'ya hiçbir yazma düğmesi çizilmez (Yeni posta, Yanıtla, Tümünü yanıtla, İlet, Ata, Arşivle, Çöp, Yıldız, Okundu/Okunmadı, toplu seçim, taslak, imza, adres işlemleri): sayfalar `canWrite(access, kapsam)` yanlışsa bu düğmelerin işleyicilerini parçalara hiç vermez.
 
 Rotalar: `/inbox|starred|sent|drafts|archive|junk|trash` (Benim postalarım), `/team/open|assigned|starred|sent|drafts|archive|junk|trash` (info@ / Sahipsiz), `/people` ve `/people/:sub/:görünüm` (DK), `/threads/:id`, `/compose`, `/addresses`, `/settings`. `/` kişinin ilk kutusunu açar. Üst çubuktaki arama ekrandaki görünüme `?q=` ile gider.
+
+## Benim postalarım
+
+Bir görünüm (`/inbox`, `/people/:sub/inbox`…) konuşma listesi ve yanında açık konuşmadır; dar ekranda (lg altı) ikisi sırayla ekranı kaplar. Ekrandaki her seçim adreste: `q` (tam metin arama, ekrandaki görünümde), `unread`, `starred`, `has_attachments`, `from`, `to`, `after`, `before`, `page`, `thread` (açık konuşma). Adlar skymail-backend'inkilerle aynı (`src/lib/mail-query.ts`).
+
+- Okuma GET'tir ve hiçbir durumu değiştirmez. Kişinin kendi konuşmasını açması onu okundu yapar: ayrı bir POST (server action, `src/lib/mail-actions.ts`, yalnız `/v1/me`). Yıldız, arşiv, çöp, geri alma ve "Çöpü boşalt" da öyle; toplu seçim konuşmalarla çalışır.
+- DK (ve yazamayan herkes) için sayfa server action'ları bileşene hiç vermez: yazma düğmesi çizilmez, açmak okundu yapmaz; konuşmada "Salt okur" yazar. Kişinin çöpü boşaltarak gizlediği ileti DK'ya "Gizlendi" diye görünür.
+- `/threads/:id` kutu söylemez: yazma izni arka ucun yanıtından (`writable`) gelir; gelmezse yazma düğmesi çizilmez ("Postalarımda aç" kişinin kendi görünümüne götürür).
+- Gövde yalnız `SafeHtmlFrame`'in sandbox çerçevesinde; konu, ön izleme, adresler ve ek adları düz metin. Uzak görseller arka ucun görsel vekilinden gelir (`data-skymail-remote-src`), "Görselleri göster"e basılınca ve aynı anda en çok 8 tane; çerçevenin politikası `img-src`'yi dışarı hiç açmaz.
+- Dosya yolu `/api/mail/v1/…`: tarayıcı arka uca gitmez; bu yol yalnız bir iletinin gövdesini, bir eki ve bir uzak görseli geçirir (`src/lib/api/mail.ts` `fileRequest`), oturumun token'ıyla. Ekin türü, `Content-Disposition`'ı ve `sandbox`'ı arka ucun koyduğu gibidir. PDF sayfada ön izlenmez, indirilir; görseller ön izlenir.
+- Klavye: `j`/`k` sonraki/önceki konuşma, `e` arşiv, `#` çöp, `s` yıldız, `/` arama, `?` liste.
 
 ## BFF
 
@@ -64,7 +75,7 @@ Sahte veriyle önizleme yalnız `yarn dev`'de: `/onizleme/posta?ekran=liste|okum
 ## Testler
 
 - `yarn typecheck`, `yarn lint`, `yarn test` (birim, `src/**/*.test.ts` ve `*.test.tsx`; parçalar `react-dom/server` ile çizilip denetlenir).
-- `yarn test:e2e`: Playwright; site production derlemesiyle koşar, sunucusu sahte bir skymail-backend'i çağırır (`tests/e2e/fixtures/fake-backend.mjs`), oturum Keycloak'sız üretilir. Keycloak ya da gerçek Graph'a hiç gidilmez.
+- `yarn test:e2e`: Playwright; site production derlemesiyle koşar, sunucusu sahte bir skymail-backend'i çağırır (`tests/e2e/fixtures/fake-backend.mjs`, postalar `fake-mail.mjs`), oturum Keycloak'sız üretilir. Keycloak ya da gerçek Graph'a hiç gidilmez.
 
 ## CI ve yayın
 

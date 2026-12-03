@@ -58,15 +58,19 @@ describe('who the caller is, from /v1/me and /v1/me/address', () => {
 });
 
 describe('Kişiler', () => {
-  it('lists active addresses with a holder, by address', () => {
-    const rows: AddressRow[] = [
-      { address: 'zeynep@yildizskylab.com', owner_sub: 'z', state: 'active' },
-      { address: 'ali@yildizskylab.com', owner_sub: 'a', state: 'active' },
-      { address: 'eski@yildizskylab.com', owner_sub: 'e', state: 'released' },
-      { address: 'silinmis@yildizskylab.com', owner_sub: null, state: 'active' },
+  it('lists GET /v1/people by name, else by address, and keeps a name only when there is one', () => {
+    const rows = [
+      { sub: 'z', address: 'zeynep@yildizskylab.com', active_since: '2026-12-01T10:00:00Z' },
+      { sub: 'a', address: 'ali@yildizskylab.com' },
+      { sub: 'c', address: 'can@yildizskylab.com', name: '  Can Ak ' },
+      { sub: 'x', address: 'x@yildizskylab.com', name: '' },
+      { address: 'sahipsiz@yildizskylab.com' },
+      null,
     ];
     assert.deepEqual(peopleFrom(rows), [
       { sub: 'a', address: 'ali@yildizskylab.com' },
+      { sub: 'c', address: 'can@yildizskylab.com', name: 'Can Ak' },
+      { sub: 'x', address: 'x@yildizskylab.com' },
       { sub: 'z', address: 'zeynep@yildizskylab.com' },
     ]);
     assert.equal(peopleFrom({}), null);

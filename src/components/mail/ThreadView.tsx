@@ -1,25 +1,20 @@
 'use client';
 
-import { Avatar, cn } from '@skylab-kulubu/skylcn-ui';
+import { Avatar, Badge, cn } from '@skylab-kulubu/skylcn-ui';
 import { ChevronDown, Paperclip } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { AddressChip } from './AddressChip';
 import { AttachmentChip, AttachmentPreview } from './AttachmentChip';
 import { displayName, formatFullDate, formatListDate } from './format';
 import { SafeHtmlFrame } from './SafeHtmlFrame';
+import { initiallyExpanded } from './thread-state';
 import type { AttachmentInfo, MailAddress, MailMessage } from './types';
 
 /** Messages a long conversation keeps in view at its start and end; the rest fold into one line. */
 const KEEP_FIRST = 1;
 const KEEP_LAST = 2;
 
-/** Which messages open expanded: the last one and every unread one. */
-export function initiallyExpanded(messages: readonly MailMessage[]): Set<string> {
-  const open = new Set(messages.filter((message) => message.unread).map((message) => message.id));
-  const last = messages.at(-1);
-  if (last) open.add(last.id);
-  return open;
-}
+export { initiallyExpanded } from './thread-state';
 
 /**
  * The messages a long conversation shows before the reader asks for all:
@@ -96,11 +91,16 @@ export function ThreadView({ messages, renderBody, now }: ThreadViewProps) {
                     {displayName(message.from)}
                   </span>
                   {open && message.from.name ? <span className="hidden truncate text-xs font-normal text-muted-foreground sm:inline">{message.from.address}</span> : null}
+                  {message.hidden ? (
+                    <Badge size="sm" title="Kişi çöpü boşaltırken gizledi">
+                      Gizlendi
+                    </Badge>
+                  ) : null}
                 </span>
                 {!open ? <span className="truncate text-xs font-normal text-muted-foreground">{message.preview}</span> : null}
               </span>
               <span className="flex shrink-0 items-center gap-1.5 pt-0.5 text-xs font-normal text-muted-foreground">
-                {message.attachments && message.attachments.length > 0 ? (
+                {message.hasAttachments || (message.attachments && message.attachments.length > 0) ? (
                   <>
                     <Paperclip aria-hidden className="size-3.5" />
                     <span className="sr-only">ekli,</span>

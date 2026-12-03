@@ -37,4 +37,17 @@ describe("a call to skymail-backend", () => {
     }) as typeof fetch;
     assert.deepEqual(await callBackend("http://x", "/v1/me", "t", down), { ok: false, failure: "unavailable", status: 0 });
   });
+
+  it("posts a change as JSON, never as a GET", async () => {
+    let seen: RequestInit | undefined;
+    const fetchImpl = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      seen = init;
+      return new Response(JSON.stringify({ changed: 2 }), { status: 200 });
+    }) as typeof fetch;
+    const result = await callBackend("http://x", "/v1/me/messages/batch", "t", fetchImpl, { action: "read", thread_ids: [7] });
+    assert.deepEqual(result, { ok: true, data: { changed: 2 } });
+    assert.equal(seen?.method, "POST");
+    assert.equal(new Headers(seen?.headers).get("Content-Type"), "application/json");
+    assert.equal(seen?.body, JSON.stringify({ action: "read", thread_ids: [7] }));
+  });
 });

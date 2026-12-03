@@ -123,7 +123,11 @@ describe('ReadingPane', () => {
     );
     assert.deepEqual(
       messageCommands({ box: 'team', starred: true, inTrash: true }).map((command) => command.action),
-      ['reply', 'replyAll', 'forward', 'archive', 'unstar', 'markUnread', 'assign'],
+      ['reply', 'replyAll', 'forward', 'restore', 'unstar', 'markUnread', 'assign'],
+    );
+    assert.deepEqual(
+      messageCommands({ box: 'personal', starred: false, inArchive: true, replies: false }).map((command) => command.action),
+      ['unarchive', 'trash', 'star', 'markUnread'],
     );
     assert.deepEqual(messageCommands({ box: 'team', starred: false, readOnly: true }), []);
   });
@@ -181,12 +185,15 @@ describe('ThreadView', () => {
 
 describe('SafeHtmlFrame', () => {
   it('draws the body in a sandboxed, titled frame and holds remote images back', () => {
-    const html = render(<SafeHtmlFrame title="İleti: Takvim" html={'<p>x</p><img src="https://a.example/x.png">'} />);
+    const remote = '<img data-skymail-remote-src="/api/mail/v1/me/messages/1/remote-images/0">';
+    const html = render(<SafeHtmlFrame title="İleti: Takvim" html={`<p>x</p>${remote}`} />);
     assert.match(html, /<iframe title="İleti: Takvim" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"/);
     assert.ok(!html.includes('allow-scripts'));
     assert.match(html, /Uzak görseller gösterilmiyor \(1\)/);
     assert.match(html, /Görselleri göster/);
-    assert.ok(!render(<SafeHtmlFrame title="t" html={'<img src="https://a.example/x.png">'} defaultAllowRemoteImages />).includes('gösterilmiyor'));
+    // The held-back image has no src in the frame until the reader asks.
+    assert.ok(!/<img[^&]*src=&quot;\/api/.test(html));
+    assert.ok(!render(<SafeHtmlFrame title="t" html={remote} defaultAllowRemoteImages />).includes('gösterilmiyor'));
   });
 });
 

@@ -31,13 +31,13 @@ export async function pageAccess(): Promise<Access | null> {
 }
 
 /**
- * DK's "Kişiler": every active address and its holder, by address. null when
+ * DK's "Kişiler": everyone with an active address (GET /v1/people). null when
  * the caller is not DK or the list could not be read.
  */
 export const loadPeople = cache(async (): Promise<Person[] | null> => {
   const access = await pageAccess();
   if (!access || !can(access, 'people')) return null;
   const token = await sessionToken();
-  const rows = await callBackend<AddressRow[]>(backendUrl(), '/v1/addresses?state=active', token?.accessToken);
+  const rows = await callBackend<unknown>(backendUrl(), '/v1/people', token?.accessToken);
   return rows.ok ? peopleFrom(rows.data) : null;
 });

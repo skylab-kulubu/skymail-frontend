@@ -11,7 +11,8 @@
  * to Next.js in the request's headers, so it puts the nonce on its own
  * scripts, and to the root layout as `x-nonce`; and to the browser in the
  * response's, as Content-Security-Policy (Report-Only with CSP_MODE=report-only).
- * A redirect to /login carries none: it has no content.
+ * A redirect to /login carries none: it has no content. The mail file route
+ * (/api/mail/…) sends its own (an attachment's sandbox), never the page's.
  */
 import type { NextFetchEvent, NextRequest } from "next/server";
 import { NextResponse } from "next/server";
@@ -28,7 +29,11 @@ import {
 
 type Proxy = (request: NextRequest, event: NextFetchEvent) => Promise<Response>;
 
+/** The mail file route (src/app/api/mail) sets a policy of its own: a page's would replace the backend's sandbox. */
+const OWN_POLICY_PREFIX = "/api/mail/";
+
 function withContentSecurityPolicy(request: NextRequest): Response {
+  if (request.nextUrl.pathname.startsWith(OWN_POLICY_PREFIX)) return NextResponse.next();
   const nonce = newNonce();
   const mode = cspMode(process.env[CSP_MODE_ENV]);
   const header = cspHeaderName(mode);

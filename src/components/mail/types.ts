@@ -64,5 +64,13 @@ export type MailMessage = Readonly<{
   html?: string;
   /** A plain-text body, when the message has no HTML. */
   text?: string;
+  /** How many remote images the body holds back (data-skymail-remote-src). */
+  remoteImages?: number;
+  /** info@ no longer gives the body: `text` is what the index kept. */
+  bodyUnavailable?: boolean;
   attachments?: readonly AttachmentInfo[];
+  /** Whether the message has attachments, before its body (and their list) is read. */
+  hasAttachments?: boolean;
+  /** The person emptied the trash over it; only DK still sees it (SPEC §6.4). */
+  hidden?: boolean;
 }>;

@@ -13,7 +13,8 @@ import { BOX_LABEL, viewLabel } from '@/components/mail/views';
  * header as text (a link could carry any words).
  */
 export function personLabel(sub: string, people: readonly Person[] | null): string {
-  return people?.find((person) => person.sub === sub)?.address ?? 'Kişi';
+  const person = people?.find((candidate) => candidate.sub === sub);
+  return person?.name ?? person?.address ?? 'Kişi';
 }
 
 /** "Benim postalarım · Gelen", "kagan.kivanc@… · Gönderilmiş", "Adresler"… */

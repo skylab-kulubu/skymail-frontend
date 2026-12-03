@@ -3,10 +3,18 @@
 import { Button, cn } from '@skylab-kulubu/skylcn-ui';
 import { ImageOff } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { countRemoteImages, FRAME_SANDBOX, frameDocument } from './frame-document';
+import {
+  countRemoteImages,
+  FRAME_SANDBOX,
+  frameDocument,
+  REMOTE_IMAGE_ATTRIBUTE,
+  REMOTE_IMAGE_CONCURRENCY,
+  REMOTE_IMAGE_PREFIX,
+  startInTurn,
+} from './frame-document';
 
 export type SafeHtmlFrameProps = Readonly<{
-  /** The body, filtered by the server's allow-list (SPEC §6.4). */
+  /** The body, filtered by the server's allow-list (SPEC §6.4), its paths this site's. */
   html?: string;
   /** A plain-text body, when the message has no HTML. */
   text?: string;
@@ -20,9 +28,27 @@ export type SafeHtmlFrameProps = Readonly<{
 }>;
 
 /**
- * A message body in a sandboxed frame (SPEC §6.4): no script runs, links open
- * in a new tab, and remote images stay off until the reader asks; a bar says
- * how many are held back. The frame grows to the body's height, so the
+ * Gives each held-back image of `document` its source, at most
+ * REMOTE_IMAGE_CONCURRENCY at a time; only a path of this site's file route.
+ */
+function loadRemoteImages(document: Document) {
+  const images = [...document.querySelectorAll<HTMLImageElement>(`img[${REMOTE_IMAGE_ATTRIBUTE}]`)].filter((image) =>
+    image.getAttribute(REMOTE_IMAGE_ATTRIBUTE)?.startsWith(REMOTE_IMAGE_PREFIX),
+  );
+  startInTurn(images, REMOTE_IMAGE_CONCURRENCY, (image, done) => {
+    image.addEventListener('load', done, { once: true });
+    image.addEventListener('error', done, { once: true });
+    const source = image.getAttribute(REMOTE_IMAGE_ATTRIBUTE)!;
+    image.removeAttribute(REMOTE_IMAGE_ATTRIBUTE);
+    image.src = source;
+  });
+}
+
+/**
+ * A message body in a sandboxed frame (SPEC §6.4, §6.6): no script runs,
+ * links open in a new tab, and remote images stay off until the reader asks;
+ * a bar says how many are held back. They then load through the backend's
+ * proxy, a few at a time. The frame grows to the body's height, so the
  * reading pane scrolls as one page. The body is drawn on white whatever the
  * theme, as senders design it.
  */
@@ -31,7 +57,7 @@ export function SafeHtmlFrame({ html, text, title, defaultAllowRemoteImages = fa
   const [height, setHeight] = useState(120);
   const frame = useRef<HTMLIFrameElement>(null);
   const remoteImages = useMemo(() => (html ? countRemoteImages(html) : 0), [html]);
-  const srcDoc = useMemo(() => frameDocument({ html, text, allowRemoteImages: allowRemote }), [html, text, allowRemote]);
+  const srcDoc = useMemo(() => frameDocument({ html, text }), [html, text]);
 
   const measure = useCallback(() => {
     const document = frame.current?.contentDocument;
@@ -55,6 +81,19 @@ export function SafeHtmlFrame({ html, text, title, defaultAllowRemoteImages = fa
     if (frame.current?.contentDocument?.readyState === 'complete') onLoad();
     return () => observer.current?.disconnect();
   }, [onLoad]);
+
+  // Once allowed, the held-back images load, and again whenever the frame loads its document anew.
+  useEffect(() => {
+    if (!allowRemote || remoteImages === 0) return;
+    const element = frame.current;
+    const run = () => {
+      const document = element?.contentDocument;
+      if (document?.readyState === 'complete') loadRemoteImages(document);
+    };
+    run();
+    element?.addEventListener('load', run);
+    return () => element?.removeEventListener('load', run);
+  }, [allowRemote, remoteImages, srcDoc]);
 
   return (
     <div data-slot="safe-html-frame" className={cn('flex flex-col gap-2', className)}>
