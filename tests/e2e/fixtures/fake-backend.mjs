@@ -10,8 +10,17 @@
 //  - POST /realms/e2e/protocol/openid-connect/token refreshes: the client must
 //    be skymail with the e2e secret; a refresh token `refresh.<claims>` gets a
 //    new access token for those claims, `revoked` gets invalid_grant.
+//  - "Benim postalarım" (fake-mail.mjs): /v1/me/threads, threads/{id},
+//    messages/{id} (and its attachments and remote images), search, counts,
+//    POST messages/batch and trash/empty, for the holder of an active address
+//    (403 mail.no_active_address otherwise); DK reads the same under
+//    /v1/people/{sub}/… and every write there is 403. GET /v1/people lists
+//    the active addresses to DK.
+//  - GET /__log (the tests only): the changes made and the most remote images
+//    fetched at once.
 //  - GET /healthz answers 204. Nothing else exists.
 import { createServer } from "node:http";
+import { log, mailboxOf, mailRoute, UUID } from "./fake-mail.mjs";
 
 const port = Number(process.argv[2]);
 const ROLES = ["skymail:use", "skymail:manage", "skymail:read"];
@@ -37,6 +46,10 @@ function claims(header) {
 
 function json(res, status, body) {
   res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
+}
+
+function send(res, status, headers, body) {
+  res.writeHead(status, headers).end(body);
 }
 
 /** The caller's claims and SkyMail roles; null after answering 401. */
@@ -80,6 +93,34 @@ function addresses(req, res, url) {
   json(res, 200, ADDRESSES.filter((a) => !states || states.includes(a.state)));
 }
 
+/** /v1/me/… for the holder of an active address; /v1/people/… for DK. */
+function mail(req, res, url) {
+  const who = caller(req, res);
+  if (!who) return;
+  const people = /^\/v1\/people\/([^/]+)(\/.*)?$/.exec(url.pathname);
+  if (url.pathname === "/v1/people" && req.method === "GET") {
+    if (!who.roles.includes("skymail:read")) return json(res, 403, { code: "server.forbidden", status: 403 });
+    return json(
+      res,
+      200,
+      ADDRESSES.filter((a) => a.state === "active").map((a) => ({ sub: a.owner_sub, address: a.address, active_since: "2026-12-01T09:00:00Z" })),
+    );
+  }
+  let place;
+  if (people) {
+    if (!who.roles.includes("skymail:read")) return json(res, 403, { code: "server.forbidden", status: 403 });
+    if (req.method !== "GET") return json(res, 403, { code: "server.forbidden", status: 403 });
+    const row = UUID.test(people[1]) && ADDRESSES.find((a) => a.owner_sub === people[1]);
+    if (!row) return json(res, 404, { code: "mail.person_not_found", status: 404 });
+    place = { box: mailboxOf(row.owner_sub, row.address), base: `/v1/people/${row.owner_sub}`, own: false, sub: who.c.sub };
+  } else {
+    const row = ADDRESSES.find((a) => a.owner_sub === who.c.sub && a.state === "active");
+    if (!row) return json(res, 403, { code: "mail.no_active_address", status: 403 });
+    place = { box: mailboxOf(row.owner_sub, row.address), base: "/v1/me", own: true, sub: who.c.sub };
+  }
+  if (!mailRoute(req, res, url, place, { json, send })) res.writeHead(404).end();
+}
+
 function token(req, res) {
   let raw = "";
   req.on("data", (chunk) => (raw += chunk));
@@ -112,5 +153,7 @@ createServer((req, res) => {
   if (req.method === "GET" && req.url === "/v1/me/address") return myAddress(req, res);
   if (req.method === "GET" && url.pathname === "/v1/addresses") return addresses(req, res, url);
   if (req.method === "POST" && req.url === "/realms/e2e/protocol/openid-connect/token") return token(req, res);
+  if (req.method === "GET" && url.pathname === "/__log") return json(res, 200, log);
+  if (url.pathname === "/v1/people" || url.pathname.startsWith("/v1/people/") || (url.pathname.startsWith("/v1/me/") && url.pathname !== "/v1/me/address")) return mail(req, res, url);
   res.writeHead(404).end();
 }).listen(port, "127.0.0.1");

@@ -24,6 +24,9 @@ async function expectNoAccess(page: Page, paths: readonly string[]) {
 
 const KAGAN = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 
+/** "Gelen", with "(n okunmamış)" after it when the box has unread mail. */
+const INBOX = /^Gelen( \(\d+ okunmamış\))?$/;
+
 test("a YK member with an address lands in their inbox and has every part of the menu", async ({ page, signIn }) => {
   await signIn("yk");
   const browserCalls: string[] = [];
@@ -31,7 +34,9 @@ test("a YK member with an address lands in their inbox and has every part of the
   await page.goto("/");
   await expect(page).toHaveURL(/\/inbox$/);
   await expect(page.getByText("Benim postalarım · Gelen").filter({ visible: true })).toBeVisible();
-  for (const name of ["Gelen", "Açık", "Atanan", "Adresler", "Ayarlar"]) await expect(menu(page).getByRole("link", { name, exact: true })).toBeVisible();
+  // Gelen carries its unread count (ticket 23).
+  await expect(menu(page).getByRole("link", { name: INBOX })).toBeVisible();
+  for (const name of ["Açık", "Atanan", "Adresler", "Ayarlar"]) await expect(menu(page).getByRole("link", { name, exact: true })).toBeVisible();
   await expect(menu(page).getByRole("link", { name: "Kişi listesi" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Yeni posta" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Hesap: Ayşe Yılmaz" })).toBeVisible();
@@ -62,7 +67,7 @@ test("someone with an address and no role gets Benim postalarım alone", async (
   await signIn("member");
   await page.goto("/");
   await expect(page).toHaveURL(/\/inbox$/);
-  await expect(menu(page).getByRole("link", { name: "Gelen", exact: true })).toBeVisible();
+  await expect(menu(page).getByRole("link", { name: INBOX })).toBeVisible();
   for (const name of ["Açık", "Atanan", "Adresler", "Kişi listesi"]) await expect(menu(page).getByRole("link", { name, exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Yeni posta" })).toBeVisible();
   await page.goto("/team/open");

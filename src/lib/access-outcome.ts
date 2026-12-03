@@ -7,8 +7,8 @@ import type { AddressRow, BackendResult, Me } from '@/lib/api/backend';
 
 export type ShellUser = Readonly<{ name: string | null; email: string | null }>;
 
-/** An address holder DK may open ("Kişiler"). */
-export type Person = Readonly<{ sub: string; address: string }>;
+/** An address holder DK may open ("Kişiler"), with their name when the backend gives one. */
+export type Person = Readonly<{ sub: string; address: string; name?: string }>;
 
 export type AccessOutcome =
   | Readonly<{ kind: 'ok'; access: Access; user: ShellUser }>
@@ -44,11 +44,20 @@ export function accessOutcome(me: BackendResult<Me>, address: BackendResult<Addr
   return { kind: 'ok', access, user: { name, email: email ?? null } };
 }
 
-/** DK's "Kişiler" from GET /v1/addresses?state=active: each active address and its holder, by address. */
+/** A row of GET /v1/people (mail.Person); `name` only if the backend sends one. */
+type PersonRow = { sub?: unknown; address?: unknown; name?: unknown };
+
+/**
+ * DK's "Kişiler" from GET /v1/people (ticket 14): everyone with an active club
+ * address and their holder, by name where there is one, else by address.
+ */
 export function peopleFrom(rows: unknown): Person[] | null {
   if (!Array.isArray(rows)) return null;
-  return (rows as AddressRow[])
-    .filter((row): row is AddressRow & { owner_sub: string } => row?.state === 'active' && typeof row.owner_sub === 'string' && typeof row.address === 'string')
-    .map((row) => ({ sub: row.owner_sub, address: row.address }))
-    .sort((a, b) => a.address.localeCompare(b.address, 'tr'));
+  return (rows as PersonRow[])
+    .filter((row): row is { sub: string; address: string; name?: unknown } => typeof row?.sub === 'string' && typeof row.address === 'string')
+    .map((row) => {
+      const name = typeof row.name === 'string' && row.name.trim() ? row.name.trim() : undefined;
+      return name ? { sub: row.sub, address: row.address, name } : { sub: row.sub, address: row.address };
+    })
+    .sort((a, b) => (a.name ?? a.address).localeCompare(b.name ?? b.address, 'tr'));
 }

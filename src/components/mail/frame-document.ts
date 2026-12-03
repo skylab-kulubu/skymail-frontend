@@ -1,67 +1,60 @@
 /**
  * The document SafeHtmlFrame puts in its sandboxed frame. The server has
- * already filtered the body by its allow-list (SPEC §6.4); this adds a
- * second wall: a policy of the frame's own that runs no script, loads no
- * frame, object or font from outside, and loads remote images only once the
- * reader asks. Links open in a new tab without a way back to this page.
+ * already filtered the body by its allow-list (SPEC §6.4, §6.6); this adds a
+ * second wall: a policy of the frame's own that runs no script and loads
+ * nothing from outside this site. Links open in a new tab without a way back
+ * to this page.
  */
-
-/** The few entities an address can hide behind in an attribute or a style. */
-function decodeEntities(text: string): string {
-  return text
-    .replace(/&#x([0-9a-f]+);?/gi, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);?/g, (_, dec: string) => String.fromCodePoint(Number(dec)))
-    .replace(/&(quot|apos|colon|sol|amp);/gi, (_, name: string) => ({ quot: '"', apos: "'", colon: ':', sol: '/', amp: '&' })[name.toLowerCase()] ?? '');
-}
-
-/** An address off this site: http(s) or protocol-relative. */
-function isRemote(url: string): boolean {
-  return /^\s*(?:https?:)?\/\//i.test(decodeEntities(url));
-}
-
-/** Elements that load an image: img, picture's source, SVG image, a video's poster, an image button. */
-const IMAGE_ELEMENT = /<(img|source|image|video|input)\b[^>]*>/gi;
-const URL_ATTRIBUTE = /\s(src|srcset|poster|href|xlink:href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
-
-function loadsRemote(tag: string): boolean {
-  for (const match of tag.matchAll(URL_ATTRIBUTE)) {
-    const name = match[1].toLowerCase();
-    const value = match[2] ?? match[3] ?? match[4] ?? '';
-    // Every candidate of a srcset counts, not only the first.
-    const urls = name === 'srcset' ? decodeEntities(value).split(',').map((candidate) => candidate.trim().split(/\s+/)[0]) : [value];
-    if (urls.some(isRemote)) return true;
-  }
-  return false;
-}
-
-const QUOTE = String.raw`(?:["']|&quot;|&#0*34;|&#0*39;|&apos;)?`;
-const REMOTE_START = String.raw`\s*${QUOTE}\s*(?:https?:|https?&colon;)?(?:\/\/|&sol;&sol;|&#0*47;&#0*47;)`;
-/** `background=`, CSS `url()` and a string in `image-set()` that point off this site. */
-const REMOTE_BACKGROUND = [
-  new RegExp(String.raw`\sbackground\s*=${REMOTE_START}`, 'gi'),
-  new RegExp(String.raw`url\(${REMOTE_START}`, 'gi'),
-  new RegExp(String.raw`image-set\(\s*(?:["']|&quot;|&#0*34;|&#0*39;|&apos;)\s*(?:https?:)?\/\/`, 'gi'),
-];
 
 /**
- * How many remote images the body asks for; the frame's bar says so while
- * they are held back. It is a count for the reader: the frame's policy is
- * what keeps them out.
+ * The attribute the backend leaves on a remote image it holds back: the image
+ * has no src, only this site's path to the backend's image proxy
+ * (src/lib/api/mail.ts mapBodyPaths). The sender's server never sees the
+ * reader; it sees SkyMail (ticket 23's 03.12 decision).
  */
+export const REMOTE_IMAGE_ATTRIBUTE = 'data-skymail-remote-src';
+
+/** Where a held-back image may load from: this site's file route, nothing else. */
+export const REMOTE_IMAGE_PREFIX = '/api/mail/';
+
+/** How many remote images the body holds back; the frame's bar says so until the reader asks. */
 export function countRemoteImages(html: string): number {
-  const elements = (html.match(IMAGE_ELEMENT) ?? []).filter(loadsRemote).length;
-  return REMOTE_BACKGROUND.reduce((count, pattern) => count + (html.match(pattern)?.length ?? 0), elements);
+  return html.match(/\sdata-skymail-remote-src="\/api\/mail\//gi)?.length ?? 0;
+}
+
+/** At most this many remote images load at once: each one is a fetch the backend makes. */
+export const REMOTE_IMAGE_CONCURRENCY = 8;
+
+/**
+ * Starts `items` at most `limit` at a time: `start` is handed each item and
+ * a `done` to call when it has loaded or failed, which starts the next.
+ */
+export function startInTurn<T>(items: readonly T[], limit: number, start: (item: T, done: () => void) => void): void {
+  let next = 0;
+  const launch = () => {
+    if (next >= items.length) return;
+    const item = items[next++];
+    let finished = false;
+    start(item, () => {
+      if (finished) return;
+      finished = true;
+      launch();
+    });
+  };
+  for (let i = 0; i < Math.min(Math.max(1, limit), items.length); i++) launch();
 }
 
 /**
- * The frame's own policy. `'self'` lets `cid:` images come through this
- * site (SPEC §6.4); remote images only with `allowRemoteImages`. The page's
- * policy still applies inside the frame as well (it inherits it).
+ * The frame's own policy. Images come from this site alone (`'self'`): the
+ * cid: path and, once the reader asks, the backend's image proxy through this
+ * site, never a sender's host. It stays so whatever the page's policy says
+ * (CSP_MODE=report-only only reports the page's): no remote image reaches the
+ * reader's browser directly (SPEC §6.6).
  */
-export function framePolicy(allowRemoteImages: boolean): string {
+export function framePolicy(): string {
   return [
     "default-src 'none'",
-    `img-src 'self' data: blob:${allowRemoteImages ? ' https: http:' : ''}`,
+    "img-src 'self' data: blob:",
     "style-src 'unsafe-inline'",
     "font-src 'self' data:",
     "script-src 'none'",
@@ -96,14 +89,14 @@ export function textToHtml(text: string): string {
   return `<div style="white-space:pre-wrap">${linked}</div>`;
 }
 
-export type FrameDocumentInput = Readonly<{ html?: string; text?: string; allowRemoteImages: boolean }>;
+export type FrameDocumentInput = Readonly<{ html?: string; text?: string }>;
 
 /** The whole `srcdoc`: the policy, the base styles and the body. */
-export function frameDocument({ html, text, allowRemoteImages }: FrameDocumentInput): string {
+export function frameDocument({ html, text }: FrameDocumentInput): string {
   const body = html !== undefined ? hardenLinks(html) : textToHtml(text ?? '');
   return [
     '<!doctype html><html lang="tr"><head><meta charset="utf-8">',
-    `<meta http-equiv="Content-Security-Policy" content="${framePolicy(allowRemoteImages)}">`,
+    `<meta http-equiv="Content-Security-Policy" content="${framePolicy()}">`,
     '<meta name="referrer" content="no-referrer">',
     '<meta http-equiv="x-dns-prefetch-control" content="off">',
     '<base target="_blank">',

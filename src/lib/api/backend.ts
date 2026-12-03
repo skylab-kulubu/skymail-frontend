@@ -12,17 +12,23 @@ export type BackendResult<T> = { ok: true; data: T } | { ok: false; failure: Bac
 /** How long a call may take before the page says the service is unavailable. */
 export const BACKEND_TIMEOUT_MS = 10_000;
 
+/** A GET of `path`; with a `body`, a POST of it as JSON (a change of state is never a GET: SPEC §6.6). */
 export async function callBackend<T>(
   base: string,
   path: string,
   accessToken: string | undefined,
   fetchImpl: typeof globalThis.fetch = globalThis.fetch,
+  body?: unknown,
 ): Promise<BackendResult<T>> {
   if (!accessToken) return { ok: false, failure: "unauthorized", status: 401 };
   let response: Response;
   try {
+    const headers: Record<string, string> = { Authorization: `Bearer ${accessToken}`, Accept: "application/json" };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
     response = await fetchImpl(`${base}${path}`, {
-      headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+      method: body === undefined ? "GET" : "POST",
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
       cache: "no-store",
       signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
     });

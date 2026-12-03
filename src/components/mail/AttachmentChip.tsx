@@ -9,10 +9,9 @@ const PREVIEWABLE = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp
 
 /**
  * Images open inside the page (SPEC §7.1); SVG never does, it can carry
- * script. A PDF only downloads for now: every response of this site forbids
- * being framed (X-Frame-Options DENY, frame-ancestors 'none'), and the
- * preview route that would need an exception comes with the reading screen
- * (ticket 23).
+ * script. A PDF only downloads (ticket 23's decision): every response of
+ * this site forbids being framed (X-Frame-Options DENY, frame-ancestors
+ * 'none'), and no route is opened to frame one.
  */
 export function isPreviewable(contentType: string): boolean {
   return PREVIEWABLE.has(contentType.toLowerCase().split(';')[0].trim());

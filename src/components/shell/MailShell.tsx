@@ -22,7 +22,7 @@ import { AtSign, Inbox, PenSquare, Settings, UserRound, Users } from 'lucide-rea
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { MailFolderNav } from '@/components/mail/MailFolderNav';
+import { MailFolderNav, type ViewCounts } from '@/components/mail/MailFolderNav';
 import { BOX_LABEL, BOX_VIEWS } from '@/components/mail/views';
 import type { MailBox, MailView } from '@/components/mail/types';
 import { can, type Access } from '@/lib/access';
@@ -38,12 +38,14 @@ type ShellProps = Readonly<{
   people: readonly Person[] | null;
   /** ACCOUNT_URL, for the account menu's "Hesap merkezi". */
   accountUrl?: string;
+  /** Unread conversations per view of the person's own box (GET /v1/me/counts); null when unknown. */
+  counts?: ViewCounts | null;
   children: ReactNode;
 }>;
 
 const boxHref = (box: MailBox, view: MailView) => viewHref({ kind: box }, view);
 
-function ShellSidebar({ access, people, location }: { access: Access; people: readonly Person[] | null; location: MailLocation | null }) {
+function ShellSidebar({ access, people, location, counts }: { access: Access; people: readonly Person[] | null; location: MailLocation | null; counts: ViewCounts | null }) {
   const scope = location?.page === 'view' ? location.scope : null;
   const active = location?.page === 'view' && scope && scope.kind !== 'person' ? { box: scope.kind, view: location.view } : undefined;
   const person = scope?.kind === 'person' ? scope.sub : null;
@@ -52,7 +54,7 @@ function ShellSidebar({ access, people, location }: { access: Access; people: re
       <SidebarBrand eyebrow="SKY LAB" name="Mail" href="/" />
       <SidebarContent>
         {can(access, 'ownMail') ? (
-          <MailFolderNav boxes={{ personal: {} }} active={active} hrefFor={boxHref} />
+          <MailFolderNav boxes={{ personal: counts ?? {} }} active={active} hrefFor={boxHref} />
         ) : can(access, 'ownMailWaiting') ? (
           <SidebarSection label={BOX_LABEL.personal}>
             <SidebarItem href={viewHref({ kind: 'personal' }, 'inbox')} label="Gelen" icon={Inbox} active={active?.box === 'personal'} />
@@ -119,7 +121,7 @@ function ComposeLink({ iconOnly = false }: { iconOnly?: boolean }) {
   );
 }
 
-export function MailShell({ access, user, people, accountUrl, children }: ShellProps) {
+export function MailShell({ access, user, people, accountUrl, counts = null, children }: ShellProps) {
   const pathname = usePathname() || '/';
   const location = locate(pathname);
   const readOnly = isReadOnlyPlace(location, access);
@@ -129,7 +131,7 @@ export function MailShell({ access, user, people, accountUrl, children }: ShellP
   return (
     <AppShell
       storageKey="skymail.sidebar-collapsed"
-      sidebar={<ShellSidebar access={access} people={people} location={location} />}
+      sidebar={<ShellSidebar access={access} people={people} location={location} counts={counts} />}
       header={
         <span className="flex min-w-0 items-center gap-2">
           <span className="truncate text-sm text-secondary-foreground">{locationTitle(location, people)}</span>

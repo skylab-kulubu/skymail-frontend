@@ -116,7 +116,7 @@ const BODY_HTML = `
   <tr><td style="border:1px solid #ddd;padding:6px 10px">Salı</td><td style="border:1px solid #ddd;padding:6px 10px">14:00 – 16:00</td></tr>
   <tr><td style="border:1px solid #ddd;padding:6px 10px">Çarşamba</td><td style="border:1px solid #ddd;padding:6px 10px">15:00 – 17:00</td></tr>
 </table>
-<p><img src="https://ornek-sirket.com/logo.png" alt="Örnek Şirket" width="120"></p>
+<p><img data-skymail-remote-src="/api/mail/v1/me/messages/1/remote-images/0" alt="Örnek Şirket" width="120"></p>
 <p>Ayrıntılar: <a href="https://ornek-sirket.com/sponsorluk">ornek-sirket.com/sponsorluk</a></p>
 <p>Sevgiler,<br>Ece</p>
 <blockquote>Önceki iletide: Sunumu bu hafta paylaşabilir misiniz?</blockquote>

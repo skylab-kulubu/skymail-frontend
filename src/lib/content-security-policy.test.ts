@@ -76,11 +76,10 @@ describe("the policy", () => {
     // an image loads only where both allow it: this origin, where the backend's
     // image proxy and the cid: path are (ticket 23), never a sender's host.
     const page = policy.get("img-src")!;
-    for (const allow of [false, true]) {
-      const frame = directives(framePolicy(allow)).get("img-src")!;
-      const both = frame.filter((source) => page.includes(source));
-      assert.deepEqual(both, ["'self'", "data:", "blob:"], String(allow));
-    }
+    const frame = directives(framePolicy()).get("img-src")!;
+    // The frame alone keeps them out too: a report-only page policy (CSP_MODE) blocks nothing.
+    assert.deepEqual(frame, ["'self'", "data:", "blob:"]);
+    assert.deepEqual(frame.filter((source) => page.includes(source)), ["'self'", "data:", "blob:"]);
     // Frames come from this origin only; the body's srcdoc frame is this document's own.
     assert.ok(!policy.has("frame-src"));
     assert.deepEqual(policy.get("default-src"), ["'self'"]);

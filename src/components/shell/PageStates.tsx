@@ -7,7 +7,7 @@
  * (a component cannot cross from a Server Component into StateCard).
  */
 import { AppShellFill, Button, ErrorScenePage, Notice, StateCard } from '@skylab-kulubu/skylcn-ui';
-import { CircleAlert, Inbox, Lock, LogOut, Mail, MailX, Users } from 'lucide-react';
+import { CircleAlert, Inbox, Lock, LogOut, Mail, MailX, UserX, Users } from 'lucide-react';
 import { AuthScreen } from '@/components/auth/AuthScreen';
 import type { OwnAddress } from '@/lib/access';
 import { signOutOfKeycloak } from '@/lib/auth/actions';
@@ -46,6 +46,15 @@ export function PeopleState({ failed }: { failed: boolean }) {
     <StateCard icon={CircleAlert} tone="warning" level={2} title="Kişi listesi okunamadı." className="py-16" />
   ) : (
     <StateCard icon={Users} level={2} title="Etkin adres yok." className="py-16" />
+  );
+}
+
+/** DK opened someone SkyMail never gave an address to. */
+export function PersonMissing() {
+  return (
+    <Centered>
+      <StateCard icon={UserX} tone="warning" level={2} title="Kişi bulunamadı." />
+    </Centered>
   );
 }
 

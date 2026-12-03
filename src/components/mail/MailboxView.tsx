@@ -1,0 +1,304 @@
+'use client';
+
+/**
+ * A mail view's page (ticket 23): the list of conversations with its toolbar
+ * (search on phones, filters, "Çöpü boşalt"), and the open conversation
+ * beside it, or on its own on a narrow screen. Everything the reader chooses
+ * is in the address (src/lib/mail-query.ts), so the server draws the same.
+ *
+ * Writing is decided once, by the page (src/lib/access.ts canWrite): without
+ * it no write control is drawn at all, no state is changed, and opening a
+ * message marks nothing read (DK, SPEC §4).
+ */
+import { AppShellFill, Button, ConfirmDialog, Notice, Pagination, SearchInput, StateCard, cn } from '@skylab-kulubu/skylcn-ui';
+import { CircleAlert, MailX, SearchX, Trash2 } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type FormEvent } from 'react';
+import { EMPTY_QUERY, filterCount, mailHref, pageCount, type MailQuery } from '@/lib/mail-query';
+import { actionFailureText, type ActionOutcome, type StateAction } from '@/lib/mail-state';
+import { MailActiveFilters, MailFilterButton } from './MailFilters';
+import { ShortcutHelp, useMailShortcuts } from './MailShortcuts';
+import { MessageList, type BulkAction } from './MessageList';
+import { ReadingPane, type MessageAction } from './ReadingPane';
+import { useMessageBodies } from './MessageBodies';
+import type { MailMessage, MailView, MessageSummary } from './types';
+
+export type MailboxList = Readonly<{ items: readonly MessageSummary[]; total: number; page: number; pageSize: number }>;
+
+export type MailboxConversation = Readonly<{ id: string; messages: readonly MailMessage[] }>;
+
+/** The person's own changes (src/lib/mail-actions.ts), passed down by the server page. */
+export type MailActions = Readonly<{
+  change: (action: StateAction, target: { messageIds?: string[]; threadIds?: string[] }) => Promise<ActionOutcome>;
+  emptyTrash: () => Promise<ActionOutcome>;
+}>;
+
+export type MailboxViewProps = Readonly<{
+  /** The view's name: the list's name and the empty state's. */
+  label: string;
+  view: MailView;
+  /** The view's own address, such as /inbox or /people/<sub>/sent. */
+  path: string;
+  query: MailQuery;
+  /** null when the list could not be read. */
+  list: MailboxList | null;
+  conversation: MailboxConversation | null;
+  /** Why the conversation in the address could not be opened (an HTTP status); null when it opened. */
+  conversationFailure?: number | null;
+  /**
+   * The changes the reader may make to this view: the server actions, handed
+   * over only where src/lib/access.ts canWrite allows. Without them no write
+   * control is drawn and opening marks nothing read.
+   */
+  actions?: MailActions;
+  /** This site's path to the view's messages (/api/mail/v1/me), for the bodies read on demand. */
+  messagesPath: string;
+}>;
+
+/** What each bulk action asks the backend. */
+const BULK_STATE: Record<BulkAction, StateAction> = {
+  archive: 'archive',
+  unarchive: 'unarchive',
+  markRead: 'read',
+  star: 'star',
+  trash: 'trash',
+  restore: 'restore',
+};
+
+/** The bulk bar of a view: out of the trash in the trash, back to the inbox from the archive. */
+export function bulkActionsFor(view: MailView): BulkAction[] {
+  if (view === 'trash') return ['restore', 'markRead'];
+  if (view === 'archive') return ['unarchive', 'markRead', 'star', 'trash'];
+  return ['archive', 'markRead', 'star', 'trash'];
+}
+
+/** Actions that take the conversation out of the view; the pane closes after them. */
+const LEAVES_VIEW: ReadonlySet<StateAction> = new Set(['archive', 'unarchive', 'trash', 'restore', 'unread']);
+
+export function MailboxView({ label, view, path, query, list, conversation, conversationFailure = null, actions, messagesPath }: MailboxViewProps) {
+  const writable = actions !== undefined;
+  const router = useRouter();
+  const [, startTransition] = useTransition();
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [starOverrides, setStarOverrides] = useState<Map<string, boolean>>(new Map());
+  const [failure, setFailure] = useState<string | null>(null);
+  const [help, setHelp] = useState(false);
+  const [emptying, setEmptying] = useState(false);
+  const [phoneQuery, setPhoneQuery] = useState(query.q ?? '');
+  const [followCurrent, setFollowCurrent] = useState(false);
+
+  const openId = query.thread ?? null;
+  const items = useMemo(
+    () => (list?.items ?? []).map((item) => (starOverrides.has(item.id) ? { ...item, starred: starOverrides.get(item.id)! } : item)),
+    [list, starOverrides],
+  );
+
+  // A new list from the server replaces what the page guessed and what was chosen on the old one.
+  useEffect(() => {
+    setStarOverrides(new Map());
+    setSelected((current) => new Set([...current].filter((id) => list?.items.some((item) => item.id === id))));
+  }, [list]);
+
+  const go = useCallback((next: Partial<MailQuery>) => router.push(mailHref(path, { ...query, ...next }), { scroll: false }), [path, query, router]);
+
+  // The phone's search box follows the address (a chip taken off, the top bar's search).
+  useEffect(() => setPhoneQuery(query.q ?? ''), [query.q]);
+
+  const refine = useCallback((next: Partial<MailQuery>) => go({ ...next, page: 1, thread: undefined }), [go]);
+
+  const run = useCallback(
+    async (action: StateAction, target: { messageIds?: string[]; threadIds?: string[] }) => {
+      setFailure(null);
+      if (!actions) return false;
+      const outcome = await actions.change(action, target);
+      if (!outcome.ok) {
+        setFailure(actionFailureText(outcome.status));
+        return false;
+      }
+      startTransition(() => router.refresh());
+      return true;
+    },
+    [router, actions],
+  );
+
+  // Opening a conversation of one's own marks it read (a POST), as mail clients do; DK's opening changes nothing.
+  const marked = useRef<string | null>(null);
+  useEffect(() => {
+    if (!conversation) {
+      marked.current = null;
+      return;
+    }
+    if (!writable || marked.current === conversation.id) return;
+    marked.current = conversation.id;
+    if (conversation.messages.some((message) => message.unread)) void run('read', { threadIds: [conversation.id] });
+  }, [writable, conversation, run]);
+
+  const { messages, renderBody } = useMessageBodies(conversation?.messages ?? null, messagesPath);
+
+  const open = (id: string) => {
+    setFollowCurrent(false);
+    go({ thread: id });
+  };
+  const close = () => go({ thread: undefined });
+
+  const starredOpen = openId ? (items.find((item) => item.id === openId)?.starred ?? false) : false;
+
+  const onAction = async (action: MessageAction) => {
+    if (!openId) return;
+    const state: StateAction | null =
+      action === 'archive' || action === 'unarchive' || action === 'trash' || action === 'restore' || action === 'star' || action === 'unstar'
+        ? action
+        : action === 'markUnread'
+          ? 'unread'
+          : null;
+    if (!state) return;
+    if (state === 'star' || state === 'unstar') setStarOverrides((current) => new Map(current).set(openId, state === 'star'));
+    const done = await run(state, { threadIds: [openId] });
+    if (done && LEAVES_VIEW.has(state)) close();
+  };
+
+  const onBulk = async (action: BulkAction, ids: string[]) => {
+    if (ids.length === 0) return;
+    const state = BULK_STATE[action];
+    const done = await run(state, { threadIds: ids });
+    if (!done) return;
+    setSelected(new Set());
+    if (openId && ids.includes(openId) && LEAVES_VIEW.has(state) && state !== 'unread') close();
+  };
+
+  const onStar = (id: string, starred: boolean) => {
+    setStarOverrides((current) => new Map(current).set(id, starred));
+    void run(starred ? 'star' : 'unstar', { threadIds: [id] });
+  };
+
+  const step = (by: number) => {
+    if (items.length === 0) return;
+    const at = openId ? items.findIndex((item) => item.id === openId) : -1;
+    const next = items[Math.min(items.length - 1, Math.max(0, at === -1 ? 0 : at + by))];
+    if (next && next.id !== openId) {
+      setFollowCurrent(true);
+      go({ thread: next.id });
+    }
+  };
+
+  const focusSearch = () => {
+    const boxes = [...document.querySelectorAll<HTMLInputElement>('[data-mail-search] input, form[role="search"] input')];
+    boxes.find((box) => box.offsetParent !== null)?.focus();
+  };
+
+  useMailShortcuts({
+    next: () => step(1),
+    previous: () => step(-1),
+    search: focusSearch,
+    help: () => setHelp(true),
+    ...(writable && openId
+      ? {
+          archive: view === 'trash' ? undefined : () => void onAction(view === 'archive' ? 'unarchive' : 'archive'),
+          trash: view === 'trash' ? undefined : () => void onAction('trash'),
+          star: () => void onAction(starredOpen ? 'unstar' : 'star'),
+        }
+      : {}),
+  });
+
+  const submitPhoneSearch = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    refine({ q: phoneQuery.trim() || undefined });
+  };
+
+  const searching = Boolean(query.q) || filterCount(query) > 0;
+  const totalPages = list ? pageCount(list.total, list.pageSize) : 1;
+  const subject = messages?.at(-1)?.subject;
+
+  const toolbar = (
+    <>
+      <form role="search" data-mail-search aria-label="Bu görünümde ara" onSubmit={submitPhoneSearch} className="flex min-w-0 flex-1 md:hidden">
+        <SearchInput value={phoneQuery} onValueChange={setPhoneQuery} size="sm" placeholder="Ara" aria-label="Bu görünümde ara" className="w-full" />
+      </form>
+      <span className="hidden min-w-0 flex-1 truncate text-sm text-muted-foreground md:block">
+        {list ? (list.total === 0 ? '' : `${list.total} konuşma`) : ''}
+      </span>
+      {writable && view === 'trash' && list && list.total > 0 ? (
+        <Button size="sm" variant="ghost" onClick={() => setEmptying(true)}>
+          <Trash2 aria-hidden /> Çöpü boşalt
+        </Button>
+      ) : null}
+      <MailFilterButton key={mailHref(path, { ...query, thread: undefined })} query={query} onApply={refine} />
+    </>
+  );
+
+  return (
+    <AppShellFill className="gap-0 overflow-hidden rounded-lg border border-border bg-card md:flex-row">
+      <div className={cn('flex min-h-0 flex-col lg:w-[26rem] lg:shrink-0 lg:border-r lg:border-border xl:w-[30rem]', openId ? 'hidden lg:flex' : 'flex flex-1 lg:flex-none')}>
+        {failure ? (
+          <Notice tone="warning" role="alert" className="m-2">
+            {failure}
+          </Notice>
+        ) : null}
+        {list ? (
+          <>
+            <MessageList
+              label={label}
+              messages={items}
+              currentId={openId}
+              followCurrent={followCurrent}
+              onOpen={open}
+              selectedIds={selected}
+              onSelectedChange={writable ? setSelected : undefined}
+              onStarredChange={writable ? onStar : undefined}
+              onBulkAction={writable ? onBulk : undefined}
+              bulkActions={bulkActionsFor(view)}
+              showRecipients={view === 'sent' || view === 'drafts'}
+              toolbar={toolbar}
+              belowToolbar={searching ? <MailActiveFilters query={query} onChange={refine} onClear={() => refine({ ...EMPTY_QUERY, q: undefined })} /> : null}
+              emptyTitle={searching ? 'Eşleşen ileti yok' : 'Burada ileti yok'}
+              emptyIcon={searching ? SearchX : undefined}
+            />
+            {totalPages > 1 ? (
+              <Pagination current={list.page} totalPages={totalPages} onPageChange={(page) => go({ page, thread: undefined })} aria-label="Sayfalar" className="border-t border-border p-2" />
+            ) : null}
+          </>
+        ) : (
+          <StateCard icon={CircleAlert} tone="warning" level={2} title="Postalar okunamadı." description="Biraz sonra yeniden dene." className="py-16" />
+        )}
+      </div>
+      <div className={cn('min-h-0 min-w-0 flex-1 flex-col', openId ? 'flex' : 'hidden lg:flex')}>
+        {openId && conversationFailure !== null ? (
+          <div className="flex flex-col items-center gap-3 py-16">
+            <StateCard icon={MailX} tone="warning" level={2} title={conversationFailure === 404 ? 'İleti bulunamadı.' : 'İleti okunamadı.'} />
+            <Button size="sm" variant="outline" onClick={close}>
+              Listeye dön
+            </Button>
+          </div>
+        ) : (
+          <ReadingPane
+            messages={messages}
+            subject={subject}
+            state={{ box: 'personal', starred: starredOpen, readOnly: !writable, inTrash: view === 'trash', inArchive: view === 'archive', replies: false }}
+            onAction={(action) => void onAction(action)}
+            onBack={close}
+            renderBody={renderBody}
+          />
+        )}
+      </div>
+      <ShortcutHelp open={help} onOpenChange={setHelp} />
+      {actions && view === 'trash' ? (
+        <ConfirmDialog
+          open={emptying}
+          onOpenChange={setEmptying}
+          icon={Trash2}
+          destructive
+          title="Çöp boşaltılsın mı?"
+          description="Çöpteki iletiler kalıcı olarak kalkar; geri alınamaz."
+          actionLabel="Çöpü boşalt"
+          onAction={async () => {
+            const outcome = await actions.emptyTrash();
+            if (!outcome.ok) throw new Error(actionFailureText(outcome.status));
+            close();
+            startTransition(() => router.refresh());
+          }}
+          failureMessage={(error) => (error instanceof Error ? error.message : 'İşlem tamamlanamadı.')}
+        />
+      ) : null}
+    </AppShellFill>
+  );
+}
