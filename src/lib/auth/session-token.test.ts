@@ -1,0 +1,81 @@
+/**
+ * The session cookie's token (session-token.ts): roles read from the access
+ * token, refreshed with the confidential client's secret, and nothing of the
+ * tokens in what the browser gets.
+ */
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  clientRoles,
+  createRefreshStore,
+  REFRESH_ERROR,
+  refreshIfExpiring,
+  sessionFromToken,
+  tokenFromSignIn,
+  type SessionToken,
+} from "./session-token";
+
+const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+const jwt = (claims: Record<string, unknown>) => `${b64({ alg: "none" })}.${b64(claims)}.`;
+const ACCESS = jwt({ sub: "ayse", resource_access: { skymail: { roles: ["skymail:use", "skymail:manage"] }, skynotify: { roles: ["skynotify:access"] } } });
+const OPTIONS = { issuer: "https://e.yildizskylab.com/realms/e-skylab", clientId: "skymail", clientSecret: "s3cret" };
+
+function token(overrides: Partial<SessionToken> = {}): SessionToken {
+  return { accessToken: ACCESS, refreshToken: "r1", idToken: "id1", expiresAt: 1_000_000, roles: [], subject: "ayse", user: { name: "Ayşe" }, ...overrides };
+}
+
+describe("the sign-in", () => {
+  it("keeps the skymail roles and the subject of the access token", () => {
+    const signedIn = tokenFromSignIn({ access_token: ACCESS, refresh_token: "r", id_token: "i", expires_at: 100 }, { clientId: "skymail", profile: { name: "Ayşe Yılmaz", email: "a@example.test" } });
+    assert.deepEqual(signedIn.roles, ["skymail:use", "skymail:manage"]);
+    assert.equal(signedIn.subject, "ayse");
+    assert.equal(signedIn.expiresAt, 100_000);
+    assert.deepEqual(clientRoles("not a jwt", "skymail"), []);
+  });
+});
+
+describe("the refresh", () => {
+  it("leaves a token with time left alone", async () => {
+    const fresh = token({ expiresAt: 10_000_000 });
+    const result = await refreshIfExpiring(fresh, { ...OPTIONS, now: () => 0, fetch: () => assert.fail("refreshed too early"), store: createRefreshStore() });
+    assert.equal(result, fresh);
+  });
+
+  it("refreshes with the client secret in the body", async () => {
+    let body = "";
+    const fetchImpl = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      body = String(init?.body);
+      return Response.json({ access_token: ACCESS, refresh_token: "r2", expires_in: 300 });
+    }) as typeof fetch;
+    const result = await refreshIfExpiring(token({ expiresAt: 0 }), { ...OPTIONS, now: () => 5, fetch: fetchImpl, store: createRefreshStore() });
+    const sent = new URLSearchParams(body);
+    assert.equal(sent.get("grant_type"), "refresh_token");
+    assert.equal(sent.get("client_id"), "skymail");
+    assert.equal(sent.get("client_secret"), "s3cret");
+    assert.equal(sent.get("refresh_token"), "r1");
+    assert.equal(result.refreshToken, "r2");
+    assert.equal(result.expiresAt, 5 + 300_000);
+    assert.equal(result.error, undefined);
+  });
+
+  it("flags an expired token Keycloak refuses to refresh", async () => {
+    const refused = (async () => new Response("", { status: 400 })) as typeof fetch;
+    const result = await refreshIfExpiring(token({ expiresAt: 0 }), { ...OPTIONS, now: () => 5, fetch: refused, store: createRefreshStore() });
+    assert.equal(result.error, REFRESH_ERROR);
+  });
+});
+
+describe("what the browser gets", () => {
+  it("carries no token at all", () => {
+    const exposed = sessionFromToken({ expires: "2026-12-04T00:00:00Z" }, token({ roles: ["skymail:read"], error: REFRESH_ERROR }));
+    assert.deepEqual(exposed, {
+      expires: "2026-12-04T00:00:00Z",
+      user: { name: "Ayşe", email: null },
+      subject: "ayse",
+      roles: ["skymail:read"],
+      error: REFRESH_ERROR,
+    });
+    const text = JSON.stringify(exposed);
+    for (const secret of [ACCESS, "r1", "id1"]) assert.ok(!text.includes(secret), secret);
+  });
+});

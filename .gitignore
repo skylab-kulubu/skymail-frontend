@@ -1,5 +1,25 @@
 node_modules
-.next/
+*.local
 .env
 .env.local
 .DS_Store
+.idea
+.vscode/*
+
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/sdks
+!.yarn/versions
+
+# Playwright
+/test-results/
+/playwright-report/
+/playwright/.cache/
+
+# Next.js
+.next/
+next-env.d.ts
+*.tsbuildinfo
