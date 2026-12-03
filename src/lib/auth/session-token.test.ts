@@ -58,10 +58,21 @@ describe("the refresh", () => {
     assert.equal(result.error, undefined);
   });
 
-  it("flags an expired token Keycloak refuses to refresh", async () => {
-    const refused = (async () => new Response("", { status: 400 })) as typeof fetch;
-    const result = await refreshIfExpiring(token({ expiresAt: 0 }), { ...OPTIONS, now: () => 5, fetch: refused, store: createRefreshStore() });
+  it("flags an expired token Keycloak refuses to refresh, and logs only the status and the error code", async () => {
+    const lines: string[] = [];
+    const refused = (async () => Response.json({ error: "invalid_grant", error_description: "Token is not active" }, { status: 400 })) as typeof fetch;
+    const result = await refreshIfExpiring(token({ expiresAt: 0 }), { ...OPTIONS, now: () => 5, fetch: refused, store: createRefreshStore(), log: (line) => lines.push(line) });
     assert.equal(result.error, REFRESH_ERROR);
+    assert.deepEqual(lines, ["SkyMail: token refresh failed status=400 error=invalid_grant"]);
+  });
+
+  it("logs an unreachable Keycloak by the exception's class, not its message", async () => {
+    const lines: string[] = [];
+    const down = (async () => {
+      throw new TypeError(`fetch failed for ${OPTIONS.issuer} with r1`);
+    }) as typeof fetch;
+    await refreshIfExpiring(token({ expiresAt: 0 }), { ...OPTIONS, now: () => 5, fetch: down, store: createRefreshStore(), log: (line) => lines.push(line) });
+    assert.deepEqual(lines, ["SkyMail: token refresh failed status=0 error=TypeError"]);
   });
 });
 

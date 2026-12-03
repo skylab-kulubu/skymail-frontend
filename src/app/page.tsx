@@ -1,3 +1,4 @@
+import { redirect } from 'next/navigation';
 import { LogOut, Mail } from 'lucide-react';
 import { Badge, Button, Notice } from '@skylab-kulubu/skylcn-ui';
 import { AuthScreen } from '@/components/auth/AuthScreen';
@@ -16,7 +17,8 @@ export const dynamic = 'force-dynamic';
  */
 export default async function Home() {
   const token = await sessionToken();
-  const me = await callBackend<Me>(backendUrl(), '/v1/me', token?.accessToken);
+  if (!token || token.error) redirect('/login?error=SessionExpired');
+  const me = await callBackend<Me>(backendUrl(), '/v1/me', token.accessToken);
   const signOut = (
     <form action={signOutOfKeycloak} className="w-full">
       <Button type="submit" variant="outline" size="lg" className="w-full">
@@ -43,7 +45,7 @@ export default async function Home() {
 
   const labels = roleLabels(me.data.roles);
   return (
-    <AuthScreen Icon={Mail} title="SkyMail" description={me.data.name ?? token?.user?.name ?? undefined} actions={signOut}>
+    <AuthScreen Icon={Mail} title="SkyMail" description={me.data.name ?? token.user?.name ?? undefined} actions={signOut}>
       <ul aria-label="Erişim" className="flex flex-wrap justify-center gap-2">
         {labels.map((label) => (
           <li key={label}>

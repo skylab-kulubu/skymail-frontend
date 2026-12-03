@@ -1,3 +1,6 @@
+// Bu dosya skylab-kulubu/skynotify-frontend@793864b70cde src/components/auth/AuthScreen.tsx dosyasından uyarlanmıştır.
+// Copyright (c) 2026 Enes Genç. MIT Lisansı; tam metin: THIRD_PARTY_NOTICES.md.
+
 import { SkylabMark, TaskPage } from '@skylab-kulubu/skylcn-ui';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';

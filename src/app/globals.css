@@ -1,3 +1,7 @@
+/*
+ * Bu dosya skylab-kulubu/skynotify-frontend@793864b70cde src/app/globals.css dosyasından uyarlanmıştır.
+ * Copyright (c) 2026 Enes Genç. MIT Lisansı; tam metin: THIRD_PARTY_NOTICES.md.
+ */
 @import 'tailwindcss' source(none);
 /* Tailwind reads class names from `src` only (skynotify-frontend's setup). */
 @source '../';

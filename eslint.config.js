@@ -1,3 +1,6 @@
+// Bu dosya skylab-kulubu/skynotify-frontend@793864b70cde eslint.config.js dosyasından kopyalanmıştır.
+// Copyright (c) 2026 Enes Genç. MIT Lisansı; tam metin: THIRD_PARTY_NOTICES.md.
+
 import js from "@eslint/js";
 import nextPlugin from "@next/eslint-plugin-next";
 import reactHooks from "eslint-plugin-react-hooks";

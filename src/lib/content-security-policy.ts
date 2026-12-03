@@ -1,3 +1,6 @@
+// Bu dosya skylab-kulubu/skynotify-frontend@793864b70cde src/lib/content-security-policy.ts dosyasından uyarlanmıştır.
+// Copyright (c) 2026 Enes Genç. MIT Lisansı; tam metin: THIRD_PARTY_NOTICES.md.
+
 /**
  * SkyMail's Content-Security-Policy, built per request by the proxy
  * (src/proxy.ts) around a fresh nonce: SkyNotify's and Account Center's
@@ -9,8 +12,8 @@
  * Styles may be inline (next/font and React style attributes). Mail bodies
  * will be shown in a sandboxed frame with a policy of their own (ticket 23).
  *
- * Until `CSP_MODE=enforce` the policy is sent as
- * Content-Security-Policy-Report-Only. X-Frame-Options (next.config.ts) keeps
+ * The policy blocks by default; `CSP_MODE=report-only` sends it as
+ * Content-Security-Policy-Report-Only instead (to diagnose). X-Frame-Options (next.config.ts) keeps
  * the site out of other sites' frames either way.
  */
 
@@ -19,9 +22,9 @@ export type CspMode = "report-only" | "enforce";
 /** The environment variable that turns the policy from reporting into blocking. */
 export const CSP_MODE_ENV = "CSP_MODE";
 
-/** `enforce` blocks; anything else, unset included, only reports. */
+/** `report-only` only reports; anything else, unset included, blocks. */
 export function cspMode(value: string | undefined): CspMode {
-  return value?.trim().toLowerCase() === "enforce" ? "enforce" : "report-only";
+  return value?.trim().toLowerCase() === "report-only" ? "report-only" : "enforce";
 }
 
 /** The header the policy goes out in for `mode`. */

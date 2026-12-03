@@ -1,3 +1,6 @@
+// Bu dosya skylab-kulubu/skynotify-frontend@793864b70cde src/app/api/health/route.test.ts dosyasından kopyalanmıştır.
+// Copyright (c) 2026 Enes Genç. MIT Lisansı; tam metin: THIRD_PARTY_NOTICES.md.
+
 /**
  * The container's health check (Dockerfile HEALTHCHECK) polls this route, and
  * Swarm's start-first deploy waits for it before it stops the old task. It must

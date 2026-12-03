@@ -1,3 +1,6 @@
+// Bu dosya skylab-kulubu/skynotify-frontend@793864b70cde src/lib/auth/actions.ts dosyasından uyarlanmıştır.
+// Copyright (c) 2026 Enes Genç. MIT Lisansı; tam metin: THIRD_PARTY_NOTICES.md.
+
 "use server";
 
 import "server-only";
@@ -28,7 +31,7 @@ async function appOrigin(): Promise<string> {
  * as the same person.
  */
 export async function signOutOfKeycloak(): Promise<void> {
-  const token = await sessionToken();
+  const token = await sessionToken({ refresh: false });
   await signOut({ redirect: false });
 
   const { issuer, clientId } = keycloakSettings();

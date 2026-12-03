@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
-import { backendUrl, keycloakSettings, missingEnv } from "./settings";
+import { backendUrl, keycloakSettings, missingEnv, sessionCookieName } from "./settings";
 
 const NAMES = ["AUTH_SECRET", "KEYCLOAK_ISSUER", "KEYCLOAK_CLIENT_ID", "KEYCLOAK_CLIENT_SECRET", "API_URL", "AUTH_URL", "AUTH_TRUST_HOST"];
 const saved = Object.fromEntries(NAMES.map((name) => [name, process.env[name]]));
@@ -32,5 +32,11 @@ describe("the runtime settings", () => {
   it("refuses to sign in without the client secret", () => {
     set({ KEYCLOAK_ISSUER: "https://e.yildizskylab.com/realms/e-skylab" });
     assert.throws(() => keycloakSettings(), /KEYCLOAK_CLIENT_SECRET/);
+  });
+
+  it("names the session cookie with the __Host- prefix over https only", () => {
+    assert.equal(sessionCookieName("https://mail.yildizskylab.com"), "__Host-authjs.session-token");
+    assert.equal(sessionCookieName("http://localhost:3023"), "authjs.session-token");
+    assert.equal(sessionCookieName(undefined), "authjs.session-token");
   });
 });

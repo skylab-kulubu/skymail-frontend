@@ -1,3 +1,6 @@
+# Bu dosya skylab-kulubu/skynotify-frontend@793864b70cde Dockerfile dosyasından uyarlanmıştır.
+# Copyright (c) 2026 Enes Genç. MIT Lisansı; tam metin: THIRD_PARTY_NOTICES.md.
+
 # One image for sandbox and production: nothing environment-specific is baked
 # in at build time. The container reads its settings (see .env.example) when it
 # starts, from the environment Dokploy passes to it.
@@ -26,6 +29,8 @@ RUN addgroup -S nextjs && adduser -S -G nextjs nextjs
 COPY --from=builder --chown=nextjs:nextjs /app/public ./public
 COPY --from=builder --chown=nextjs:nextjs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nextjs /app/.next/static ./.next/static
+# The licence and the notice of the code copied from skynotify-frontend travel with the image.
+COPY --from=builder /app/LICENSE /app/THIRD_PARTY_NOTICES.md ./
 USER nextjs
 EXPOSE 3000
 # Swarm's start-first deploy keeps the old task until this passes. /api/health

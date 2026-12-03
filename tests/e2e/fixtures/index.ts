@@ -1,3 +1,6 @@
+// Bu dosya skylab-kulubu/skynotify-frontend@793864b70cde tests/e2e/fixtures/index.ts dosyasından uyarlanmıştır.
+// Copyright (c) 2026 Enes Genç. MIT Lisansı; tam metin: THIRD_PARTY_NOTICES.md.
+
 /**
  * The browser tests' fixtures: a page that cannot reach any host but the
  * site, and a way to sign in as a profile (session.ts).
@@ -8,7 +11,9 @@ import { sessionCookie, type Profile } from "./session";
 
 export { expect };
 
-export const test = base.extend<{ signIn: (profile: Profile) => Promise<void> }>({
+type SignIn = (profile: Profile, options?: Parameters<typeof sessionCookie>[1]) => Promise<void>;
+
+export const test = base.extend<{ signIn: SignIn }>({
   // Playwright hands each fixture its value through the second argument; it is
   // named `provide` here so the React hooks lint does not take it for `use`.
   page: async ({ page }, provide) => {
@@ -16,8 +21,8 @@ export const test = base.extend<{ signIn: (profile: Profile) => Promise<void> }>
     await provide(page);
   },
   signIn: async ({ context }, provide) => {
-    await provide(async (profile) => {
-      await context.addCookies([await sessionCookie(profile)]);
+    await provide(async (profile, options) => {
+      await context.addCookies([await sessionCookie(profile, options)]);
     });
   },
 });

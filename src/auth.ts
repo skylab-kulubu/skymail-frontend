@@ -1,3 +1,6 @@
+// Bu dosya skylab-kulubu/skynotify-frontend@793864b70cde src/auth.ts dosyasından uyarlanmıştır.
+// Copyright (c) 2026 Enes Genç. MIT Lisansı; tam metin: THIRD_PARTY_NOTICES.md.
+
 /**
  * Auth.js v5 with Keycloak's `skymail` client, a confidential client: SkyMail
  * is a BFF (SPEC §3.2). The code exchange and the refreshes send the client
@@ -20,7 +23,7 @@ import {
   type ExposedSession,
   type SessionToken,
 } from "@/lib/auth/session-token";
-import { keycloakSettings } from "@/lib/runtime-config";
+import { keycloakSettings, sessionCookieName } from "@/lib/runtime-config";
 
 declare module "next-auth" {
   // What /api/auth/session gives the browser: built by sessionFromToken.
@@ -36,6 +39,7 @@ declare module "next-auth/jwt" {
 
 export const { handlers, auth, signIn, signOut } = NextAuth(() => {
   const { issuer, clientId, clientSecret } = keycloakSettings();
+  const cookieName = sessionCookieName();
 
   return {
     providers: [
@@ -47,6 +51,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth(() => {
       }),
     ],
     session: { strategy: "jwt" },
+    // __Host- over https (sessionCookieName): Secure, Path=/, no Domain.
+    cookies: {
+      sessionToken: {
+        name: cookieName,
+        options: { httpOnly: true, sameSite: "lax", path: "/", secure: cookieName.startsWith("__Host-") },
+      },
+    },
     pages: { signIn: "/login", error: "/login" },
     callbacks: {
       /**

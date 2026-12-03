@@ -1,3 +1,6 @@
+// Bu dosya skylab-kulubu/skynotify-frontend@793864b70cde src/instrumentation-node.ts dosyasından kopyalanmıştır.
+// Copyright (c) 2026 Enes Genç. MIT Lisansı; tam metin: THIRD_PARTY_NOTICES.md.
+
 /**
  * A container started without its environment would otherwise come up healthy
  * and fail every sign-in; say which variables are missing, and in production

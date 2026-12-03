@@ -1,3 +1,6 @@
+// Bu dosya skylab-kulubu/skynotify-frontend@793864b70cde src/lib/auth/redirect.test.ts dosyasından kopyalanmıştır.
+// Copyright (c) 2026 Enes Genç. MIT Lisansı; tam metin: THIRD_PARTY_NOTICES.md.
+
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { safeCallbackPath } from "./redirect";

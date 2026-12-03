@@ -1,7 +1,10 @@
+// Bu dosya skylab-kulubu/skynotify-frontend@793864b70cde src/lib/content-security-policy.test.ts dosyasından uyarlanmıştır.
+// Copyright (c) 2026 Enes Genç. MIT Lisansı; tam metin: THIRD_PARTY_NOTICES.md.
+
 /**
  * SkyMail's policy (content-security-policy.ts): scripts only with the nonce,
  * never framed, requests only to its own origin (a BFF), forms only there and
- * to Keycloak; reporting until CSP_MODE=enforce.
+ * to Keycloak; blocking unless CSP_MODE=report-only.
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -32,9 +35,9 @@ function directives(policy: string): Map<string, string[]> {
 }
 
 describe("the mode", () => {
-  it("reports only, unless told to enforce", () => {
-    for (const value of [undefined, "", "report-only", "on", "true", "enforced"]) assert.equal(cspMode(value), "report-only", String(value));
-    for (const value of ["enforce", " Enforce ", "ENFORCE"]) assert.equal(cspMode(value), "enforce", value);
+  it("blocks, unless told to report only", () => {
+    for (const value of [undefined, "", "enforce", "on", "reportonly"]) assert.equal(cspMode(value), "enforce", String(value));
+    for (const value of ["report-only", " Report-Only ", "REPORT-ONLY"]) assert.equal(cspMode(value), "report-only", value);
   });
 
   it("names the header for each", () => {

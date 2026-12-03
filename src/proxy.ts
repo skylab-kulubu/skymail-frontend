@@ -1,3 +1,6 @@
+// Bu dosya skylab-kulubu/skynotify-frontend@793864b70cde src/proxy.ts dosyasından uyarlanmıştır.
+// Copyright (c) 2026 Enes Genç. MIT Lisansı; tam metin: THIRD_PARTY_NOTICES.md.
+
 /**
  * Every page but the sign-in screen needs a live session; the rule itself is
  * the `authorized` callback in src/auth.ts. Running it here also lets Auth.js
@@ -7,7 +10,7 @@
  * (src/lib/content-security-policy.ts) around a fresh nonce. The policy goes
  * to Next.js in the request's headers, so it puts the nonce on its own
  * scripts, and to the root layout as `x-nonce`; and to the browser in the
- * response's, as Content-Security-Policy-Report-Only until CSP_MODE=enforce.
+ * response's, as Content-Security-Policy (Report-Only with CSP_MODE=report-only).
  * A redirect to /login carries none: it has no content.
  */
 import type { NextFetchEvent, NextRequest } from "next/server";

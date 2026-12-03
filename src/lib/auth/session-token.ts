@@ -1,3 +1,6 @@
+// Bu dosya skylab-kulubu/skynotify-frontend@793864b70cde src/lib/auth/session-token.ts dosyasından uyarlanmıştır.
+// Copyright (c) 2026 Enes Genç. MIT Lisansı; tam metin: THIRD_PARTY_NOTICES.md.
+
 /**
  * What Auth.js keeps in its encrypted session cookie, and how it is kept fresh
  * (skynotify-frontend's module, for a confidential client).
@@ -195,6 +198,8 @@ export type RefreshOptions = {
   now?: () => number;
   /** Defaults to one store for the whole server process. */
   store?: RefreshStore;
+  /** Where a failed refresh is written (console.warn by default). */
+  log?: RefreshLog;
   /**
    * Refresh even while the access token has time left, so a role granted
    * minutes ago shows without waiting for the token to run out.
@@ -204,7 +209,7 @@ export type RefreshOptions = {
 
 async function requestTokens(
   refreshToken: string,
-  { issuer, clientId, clientSecret, fetch, now }: Required<Omit<RefreshOptions, "store" | "force">>,
+  { issuer, clientId, clientSecret, fetch, now, log }: Required<Omit<RefreshOptions, "store" | "force">>,
 ): Promise<Issued | null> {
   try {
     // The confidential client authenticates in the body (client_secret_post),
@@ -219,10 +224,36 @@ async function requestTokens(
         refresh_token: refreshToken,
       }).toString(),
     });
-    if (!response.ok) return null;
+    if (!response.ok) {
+      logRefreshFailure(log, { status: response.status, error: await oauthError(response) });
+      return null;
+    }
     return { tokens: (await response.json()) as TokenResponse, receivedAt: now() };
-  } catch {
+  } catch (error) {
+    logRefreshFailure(log, { status: 0, error: error instanceof Error ? error.name : "unknown" });
     return null;
+  }
+}
+
+/** Where a refused or failed refresh is written; tests pass their own. */
+export type RefreshLog = (line: string) => void;
+
+/**
+ * One line per failed refresh: the HTTP status and the OAuth error code
+ * (invalid_grant, …) or the exception's class. Never the token, the issuer's
+ * address, the description or anything of the person.
+ */
+function logRefreshFailure(log: RefreshLog, { status, error }: { status: number; error: string }): void {
+  log(`SkyMail: token refresh failed status=${status} error=${error}`);
+}
+
+/** The `error` member of an OAuth error answer (RFC 6749 §5.2) when it is a plain code; "unknown" otherwise. */
+async function oauthError(response: Response): Promise<string> {
+  try {
+    const body = (await response.json()) as { error?: unknown };
+    return typeof body.error === "string" && /^[a-z_]{1,64}$/.test(body.error) ? body.error : "unknown";
+  } catch {
+    return "unknown";
   }
 }
 
@@ -241,12 +272,12 @@ async function requestTokens(
  */
 export async function refreshIfExpiring(
   token: SessionToken,
-  { issuer, clientId, clientSecret, fetch = globalThis.fetch, now = Date.now, store = processStore, force = false }: RefreshOptions,
+  { issuer, clientId, clientSecret, log = console.warn, fetch = globalThis.fetch, now = Date.now, store = processStore, force = false }: RefreshOptions,
 ): Promise<SessionToken> {
   if (!force && now() < token.expiresAt - EXPIRY_MARGIN_MS) return token;
 
   const issued = token.refreshToken
-    ? await store.run(token.refreshToken, () => requestTokens(token.refreshToken!, { issuer, clientId, clientSecret, fetch, now }), now)
+    ? await store.run(token.refreshToken, () => requestTokens(token.refreshToken!, { issuer, clientId, clientSecret, fetch, now, log }), now)
     : null;
 
   if (!issued) {

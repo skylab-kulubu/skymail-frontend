@@ -1,5 +1,6 @@
 import { expect, test } from "./fixtures";
 import { E2E_BACKEND_PORT } from "./fixtures/env";
+import { REVOKED_REFRESH_TOKEN } from "./fixtures/session";
 
 test("a visitor without a session goes to the sign-in, which comes back to the address asked for", async ({ page }) => {
   await page.goto("/?tab=1");
@@ -20,6 +21,20 @@ test("a YK member sees what skymail-backend says of them, called from the server
   await expect(page.getByRole("button", { name: "Çıkış yap" })).toBeVisible();
   // BFF: the browser never calls the backend itself.
   expect(browserCalls.filter((url) => url.includes(`:${E2E_BACKEND_PORT}`) || url.includes("/v1/"))).toEqual([]);
+});
+
+test("after a long break the first page refreshes the expired token on the server and calls with the new one", async ({ page, signIn }) => {
+  await signIn("yk", { expired: true });
+  await page.goto("/");
+  await expect(page.getByRole("list", { name: "Erişim" }).getByText("Benim postalarım")).toBeVisible();
+  await expect(page.getByText("Oturumun SkyMail tarafından kabul edilmedi")).toHaveCount(0);
+});
+
+test("a refresh Keycloak refuses sends the person to sign in again", async ({ page, signIn }) => {
+  await signIn("yk", { expired: true, refresh: REVOKED_REFRESH_TOKEN });
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/login\?.*error=SessionExpired/);
+  await expect(page.getByRole("region", { name: "Giriş" }).getByRole("alert")).toHaveText("Oturumun sona erdi. Yeniden giriş yap.");
 });
 
 test("DK reads only", async ({ page, signIn }) => {

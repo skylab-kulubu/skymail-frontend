@@ -1,3 +1,6 @@
+// Bu dosya skylab-kulubu/skynotify-frontend@793864b70cde playwright.config.ts dosyasından uyarlanmıştır.
+// Copyright (c) 2026 Enes Genç. MIT Lisansı; tam metin: THIRD_PARTY_NOTICES.md.
+
 import { defineConfig, devices } from "@playwright/test";
 import { E2E_BACKEND_PORT, E2E_BACKEND_URL, E2E_BASE_URL, E2E_PORT, E2E_SERVER_ENV } from "./tests/e2e/fixtures/env";
 

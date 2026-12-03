@@ -1,3 +1,6 @@
+// Bu dosya skylab-kulubu/skynotify-frontend@793864b70cde src/lib/runtime-config.ts dosyasından uyarlanmıştır.
+// Copyright (c) 2026 Enes Genç. MIT Lisansı; tam metin: THIRD_PARTY_NOTICES.md.
+
 /**
  * Settings that differ between sandbox and production, read from the process
  * environment when a request arrives — never baked in at build time — so the
@@ -43,4 +46,14 @@ export function keycloakSettings(): { issuer: string; clientId: string; clientSe
  */
 export function backendUrl(): string {
   return required("API_URL").replace(/\/+$/, "");
+}
+
+/**
+ * The session cookie's name. Over https (AUTH_URL, as in sandbox and
+ * production) it carries the __Host- prefix: the browser takes it only with
+ * Secure, Path=/ and no Domain, so no other host under yildizskylab.com can
+ * set or overwrite it. Locally and in the browser tests (http) the plain name.
+ */
+export function sessionCookieName(authUrl: string | undefined = process.env.AUTH_URL): string {
+  return authUrl?.trim().toLowerCase().startsWith("https://") ? "__Host-authjs.session-token" : "authjs.session-token";
 }

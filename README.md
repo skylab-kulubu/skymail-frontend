@@ -2,13 +2,13 @@
 
 SkyMail'in ön yüzü: YK üyelerinin kulüp adresleri (`ad.soyad@yildizskylab.com`) ve ortak `info@` kutusu, `mail.yildizskylab.com` (sandbox `sandbox-mail.`). Karar: e-skylab ADR-0100. Arka uç: [skymail-backend](https://github.com/skylab-kulubu/skymail-backend).
 
-Next.js + Auth.js (next-auth v5) + `@skylab-kulubu/skylcn-ui` 0.3.0. Görünen ad her yerde **SkyMail**.
+Next.js + Auth.js (next-auth v5) + `@skylab-kulubu/skylcn-ui` 0.3.0-onizleme.1 (skylcn-ui'nin tek yayımlanmış sürümü, GitHub sürüm paketi). Görünen ad her yerde **SkyMail**.
 
 Bu sürüm iskelettir: giriş, çıkış, sağlık ucu ve arka uçtan `/v1/me` okuyan bir ana sayfa. Posta arayüzü (klasör menüsü, ileti listesi, okuma bölmesi, yazma penceresi) sıradaki biletlerle gelir.
 
 ## BFF
 
-SkyMail bir BFF'tir: Keycloak'ın `skymail` istemcisi gizli (confidential) istemcidir; kod değişimi ve token yenileme istemci sırrıyla bu sunucudan yapılır. Token'lar Auth.js'in şifreli oturum çerezinde durur; tarayıcının okuyabildiği oturumda (`/api/auth/session`) token yoktur. skymail-backend'i yalnız bu sunucu çağırır (`API_URL`, Docker ağında); tarayıcı yalnız kendi kökenine istek atar (CSP `connect-src 'self'`).
+SkyMail bir BFF'tir: Keycloak'ın `skymail` istemcisi gizli (confidential) istemcidir; kod değişimi ve token yenileme istemci sırrıyla bu sunucudan yapılır. Token'lar Auth.js'in şifreli oturum çerezinde durur; tarayıcının okuyabildiği oturumda (`/api/auth/session`) token yoktur. skymail-backend'i yalnız bu sunucu çağırır (`API_URL`, Docker ağında); tarayıcı yalnız kendi kökenine istek atar (CSP `connect-src 'self'`). Oturum çerezi https'te `__Host-` öneklidir. Süresi dolmak üzere olan token proxy'de ve sunucunun okuduğu yerde aynı yenileme deposuyla yenilenir, böylece uzun aradan sonraki ilk sayfa da geçerli token'la çağırır.
 
 ## Ortam değişkenleri
 
@@ -22,7 +22,7 @@ Hepsi çalışma anında okunur; sandbox ve production aynı imajı kullanır. �
 | `KEYCLOAK_CLIENT_ID` | | Varsayılan `skymail`. |
 | `KEYCLOAK_CLIENT_SECRET` | evet | `skymail` istemcisinin sırrı; Dokploy'da OpenBao referansı. |
 | `API_URL` | evet | skymail-backend'in sunucudan erişilen adresi. |
-| `CSP_MODE` | | `enforce` engeller; boş ya da başka değer yalnız raporlar. |
+| `CSP_MODE` | | Varsayılan engeller; `report-only` yalnız raporlar (teşhis için). |
 
 Eksik zorunlu değişkenle production süreci başlamaz (`src/instrumentation-node.ts`).
 
