@@ -63,12 +63,16 @@ export const { handlers, auth, signIn, signOut } = NextAuth(() => {
       /**
        * The proxy's rule: every page but `/login` needs a live session. A
        * visitor without one — or whose token Keycloak refused to refresh —
-       * goes to `/login`, which brings them back to the address they asked for.
+       * goes to `/login`, which brings them back to the address they asked for;
+       * a request to the site's /api/ routes gets 401 instead.
        */
       authorized({ request, auth: session }) {
         const { pathname, search } = request.nextUrl;
         if (pathname === "/login") return true;
         if (session && !session.error) return true;
+        // The site's data routes answer 401, not a redirect to a sign-in page
+        // the window would take for an answer (a send would read as "may have gone").
+        if (pathname.startsWith("/api/")) return new NextResponse(null, { status: 401, headers: { "Cache-Control": "no-store" } });
 
         const login = new URL("/login", request.nextUrl);
         login.searchParams.set("callbackUrl", `${pathname}${search}`);

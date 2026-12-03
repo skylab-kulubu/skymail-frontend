@@ -52,6 +52,8 @@ test("the person reads their own mail: the conversation, its attachments and its
   await expect(page).toHaveURL(/\/inbox\?thread=101$/);
   await expect(page.getByRole("heading", { name: SPONSOR, level: 2 })).toBeVisible();
   await expect(page.getByText("Salt okur")).toHaveCount(0);
+  // Yanıtla, Tümünü yanıtla and İlet wait for skymail-backend (ticket 16).
+  await expect(page.getByRole("button", { name: /^(Yanıtla|Tümünü yanıtla|İlet)$/ })).toHaveCount(0);
   // Opening one's own conversation marks it read, with a POST.
   await expect.poll(async () => (await backendLog(page)).changes.filter((c) => c.sub === PROFILES.yk.sub && c.action === "read").length).toBe(1);
 

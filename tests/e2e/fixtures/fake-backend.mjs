@@ -16,11 +16,14 @@
 //    (403 mail.no_active_address otherwise); DK reads the same under
 //    /v1/people/{sub}/… and every write there is 403. GET /v1/people lists
 //    the active addresses to DK.
-//  - GET /__log (the tests only): the changes made and the most remote images
-//    fetched at once.
+//  - Sending (fake-send.mjs): POST /v1/me/messages, GET /v1/me/sends and
+//    /v1/me/sends/{id}, for the holder of an active address.
+//  - GET /__log (the tests only): the changes made, the most remote images
+//    fetched at once and every send request.
 //  - GET /healthz answers 204. Nothing else exists.
 import { createServer } from "node:http";
 import { log, mailboxOf, mailRoute, UUID } from "./fake-mail.mjs";
+import { sendLog, sendRoute } from "./fake-send.mjs";
 
 const port = Number(process.argv[2]);
 const ROLES = ["skymail:use", "skymail:manage", "skymail:read"];
@@ -116,6 +119,7 @@ function mail(req, res, url) {
   } else {
     const row = ADDRESSES.find((a) => a.owner_sub === who.c.sub && a.state === "active");
     if (!row) return json(res, 403, { code: "mail.no_active_address", status: 403 });
+    if (sendRoute(req, res, url, who.c.sub, row.address, { json })) return;
     place = { box: mailboxOf(row.owner_sub, row.address), base: "/v1/me", own: true, sub: who.c.sub };
   }
   if (!mailRoute(req, res, url, place, { json, send })) res.writeHead(404).end();
@@ -153,7 +157,7 @@ createServer((req, res) => {
   if (req.method === "GET" && req.url === "/v1/me/address") return myAddress(req, res);
   if (req.method === "GET" && url.pathname === "/v1/addresses") return addresses(req, res, url);
   if (req.method === "POST" && req.url === "/realms/e2e/protocol/openid-connect/token") return token(req, res);
-  if (req.method === "GET" && url.pathname === "/__log") return json(res, 200, log);
+  if (req.method === "GET" && url.pathname === "/__log") return json(res, 200, { ...log, sends: sendLog });
   if (url.pathname === "/v1/people" || url.pathname.startsWith("/v1/people/") || (url.pathname.startsWith("/v1/me/") && url.pathname !== "/v1/me/address")) return mail(req, res, url);
   res.writeHead(404).end();
 }).listen(port, "127.0.0.1");

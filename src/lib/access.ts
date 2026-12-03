@@ -13,6 +13,8 @@
  * - Anyone with neither a role nor an address gets the 403 page.
  */
 
+import { FEATURES } from '@/lib/features';
+
 export const ROLE = {
   use: 'skymail:use',
   manage: 'skymail:manage',
@@ -52,8 +54,12 @@ export const CAPABILITIES = {
   people: (who: Who) => has(who, ROLE.read),
   /** "Adresler": YK. */
   addresses: (who: Who) => has(who, ROLE.manage),
-  /** "Yeni posta": from one's own address or as info@. */
-  compose: (who: Who) => holdsAddress(who) || has(who, ROLE.manage),
+  /**
+   * "Yeni posta": from one's own address, or as info@ for YK once sending as
+   * it is there (ticket 18, FEATURES.teamSend). Until then YK without an
+   * address gets no "Yeni posta" at all: it would lead nowhere.
+   */
+  compose: (who: Who) => holdsAddress(who) || (FEATURES.teamSend && has(who, ROLE.manage)),
   /** "Ayarlar" (signature, notifications): whoever writes anywhere. */
   settings: (who: Who) => holdsAddress(who) || has(who, ROLE.manage),
 } as const satisfies Record<string, (who: Who) => boolean>;

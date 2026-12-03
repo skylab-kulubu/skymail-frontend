@@ -13,13 +13,15 @@ import { E2E_AUTH_SECRET, E2E_BASE_URL } from "./env";
 
 /**
  * The people of the browser tests. Their club addresses are the fake
- * backend's (fake-backend.mjs ADDRESSES): yk and member hold one, waiting has
- * one still pending, ykNoAddress and outsider have none.
+ * backend's (fake-backend.mjs ADDRESSES): yk, member and dkHolder hold one,
+ * waiting has one still pending, ykNoAddress and outsider have none.
  */
 export const PROFILES = {
   yk: { sub: "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12", name: "Ayşe Yılmaz", roles: ["skymail:use", "skymail:manage"] },
   ykNoAddress: { sub: "2b7e4a90-1c3d-4e5f-8a6b-9c0d1e2f3a4b", name: "Mert Kaya", roles: ["skymail:use", "skymail:manage"] },
   dk: { sub: "6f3b8d21-9a4c-4e7f-b2d0-3c8e5a1f7b64", name: "Zeynep Arslan", roles: ["skymail:read"] },
+  // DK with an active address of their own (kagan.kivanc@): writes from it alone (ticket 24).
+  dkHolder: { sub: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", name: "Kağan Kıvanç", roles: ["skymail:read"] },
   member: { sub: "8d0f5c2e-6b1a-4c3e-9f27-5a1d3b7e9c41", name: "Ali Veli", roles: [] as string[] },
   waiting: { sub: "3c5e7a9b-2d4f-4b6a-8c0e-1a3b5c7d9e2f", name: "Deniz Ak", roles: [] as string[] },
   outsider: { sub: "9e1a3c5b-7d2f-4a6e-b8c0-1f3e5a7c9b2d", name: "Can Demir", roles: [] as string[] },

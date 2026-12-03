@@ -10,7 +10,7 @@ import {
   type SaveState,
 } from '@skylab-kulubu/skylcn-ui';
 import { Bold, Italic, Link2, List, Paperclip, Send, Trash2, X, type LucideIcon } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import type { ParsedRecipient } from './addresses';
 import { AttachmentChip, type AttachmentChipStatus } from './AttachmentChip';
 import { draftProblems, draftProblemText, sanitizeEditorHtml, sanitizeSignature, signatureBlock, type ComposerDraft } from './compose';
@@ -52,6 +52,8 @@ export type ComposerProps = Readonly<{
   onRetryAttachment?: (id: string) => void;
   onSend: (draft: ComposerDraft) => void;
   sending?: boolean;
+  /** What the page has to say above the send button: how a send went, a limit passed. */
+  notice?: ReactNode;
   /** Deletes the draft for good (SPEC §10: from Graph too), after a question. */
   onDiscard?: () => void | Promise<void>;
   onClose?: () => void;
@@ -97,6 +99,7 @@ export function Composer({
   onRetryAttachment,
   onSend,
   sending = false,
+  notice,
   onDiscard,
   onClose,
 }: ComposerProps) {
@@ -113,6 +116,7 @@ export function Composer({
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkText, setLinkText] = useState('');
   const [activeFormat, setActiveFormat] = useState(0);
+  const [dropping, setDropping] = useState(false);
   const editor = useRef<HTMLDivElement>(null);
   const files = useRef<HTMLInputElement>(null);
   const savedRange = useRef<Range | null>(null);
@@ -152,9 +156,30 @@ export function Composer({
     changed({ from: address, bodyHtml: editor.current?.innerHTML ?? '' });
   };
 
+  // Files dragged onto the window are attached (SPEC §7.1); anything else dragged is left to the browser.
+  const carriesFiles = (event: DragEvent) => Boolean(onAddFiles) && Array.from(event.dataTransfer.types).includes('Files');
+  const dragOver = (event: DragEvent<HTMLElement>) => {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    setDropping(true);
+  };
+  const dragLeave = (event: DragEvent<HTMLElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false);
+  };
+  const drop = (event: DragEvent<HTMLElement>) => {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    setDropping(false);
+    const dropped = Array.from(event.dataTransfer.files);
+    if (dropped.length > 0) onAddFiles?.(dropped);
+  };
+
   const attachmentBytes = attachments.reduce((sum, attachment) => sum + attachment.size, 0);
 
   const send = () => {
+    // A second Ctrl/⌘ + Enter or click while the first send goes is no second send.
+    if (sending) return;
     const current = draft();
     const found = draftProblems(current, attachmentBytes).map(draftProblemText);
     if (attachments.some((attachment) => attachment.status !== 'ready')) found.push('Bütün ekler yüklenmeden gönderilemez.');
@@ -246,7 +271,18 @@ export function Composer({
   );
 
   return (
-    <section aria-labelledby={`${id}-title`} className="flex min-h-0 flex-col rounded-lg border border-border bg-card">
+    <section
+      aria-labelledby={`${id}-title`}
+      onDragOver={dragOver}
+      onDragLeave={dragLeave}
+      onDrop={drop}
+      className="relative flex min-h-0 flex-col rounded-lg border border-border bg-card"
+    >
+      {dropping ? (
+        <div aria-hidden className="pointer-events-none absolute inset-0 z-10 grid place-content-center rounded-lg border-2 border-dashed border-skylab-300 bg-card/90 text-sm text-foreground">
+          Dosyaları ekle
+        </div>
+      ) : null}
       <header className="flex items-center gap-2 border-b border-border px-3 py-2">
         <h2 id={`${id}-title`} className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground-strong">
           {title}
@@ -359,6 +395,7 @@ export function Composer({
       ) : null}
 
       <footer className="flex flex-col gap-2 border-t border-border px-3 py-2">
+        {notice}
         {problems.length > 0 ? (
           <ul role="alert" className="flex flex-col gap-0.5 text-xs text-destructive">
             {problems.map((problem) => (

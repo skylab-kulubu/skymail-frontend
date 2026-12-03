@@ -18,7 +18,7 @@ export type CommandState = Readonly<{
   inTrash?: boolean;
   /** The message is in the archive view: it can go back to the inbox. */
   inArchive?: boolean;
-  /** Yanıtla, Tümünü yanıtla and İlet; off until the writing window has a page (ticket 24). */
+  /** Yanıtla, Tümünü yanıtla and İlet; off until skymail-backend answers them (ticket 16; src/lib/features.ts). */
   replies?: boolean;
 }>;
 

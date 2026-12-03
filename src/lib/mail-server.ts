@@ -100,3 +100,14 @@ export const loadOwnCounts = cache(async (): Promise<BackendCounts | null> => {
 export function isFailure<T extends object>(value: T | Failure): value is Failure {
   return 'failure' in value;
 }
+
+/**
+ * Whether one of the caller's sends went out from another address than it
+ * asked for (GET /v1/me/sends?state=from_mismatch): the writing window says
+ * so for good (ticket 15's alarm). False when it cannot be read.
+ */
+export async function hasFromMismatch(): Promise<boolean> {
+  const token = await sessionToken();
+  const page = await callBackend<{ items?: unknown[] | null }>(backendUrl(), '/v1/me/sends?state=from_mismatch&page_size=1', token?.accessToken);
+  return page.ok && Array.isArray(page.data.items) && page.data.items.length > 0;
+}
