@@ -29,7 +29,7 @@ const STATES: readonly SendState[] = ['sending', 'sent', 'unknown', 'failed', 'c
 export type SendRecord = Readonly<{ id: string; state: SendState; from: string; retryable: boolean; messageId?: number }>;
 
 /** apperrors.Problem as the browser gets it. */
-export type SendProblem = Readonly<{ status: number; code: string; message?: string; params: Readonly<Record<string, string | number | boolean>> }>;
+export type SendProblem = Readonly<{ status: number; code: string; params: Readonly<Record<string, string | number | boolean>> }>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -54,7 +54,11 @@ export function sendRecordFrom(value: unknown): SendRecord | null {
 /** The params a refusal may carry that the window reads. */
 const PARAMS = ['send_id', 'attempts', 'retryable', 'limit', 'max', 'retry_after', 'index', 'limit_bytes'] as const;
 
-/** A refusal out of the backend's problem body; the code alone when the body is not one. */
+/**
+ * A refusal out of the backend's problem body: its code and the params the
+ * window reads, never its message (the window says each code in its own
+ * words). An empty code when the body is not one.
+ */
 export function sendProblemFrom(status: number, value: unknown): SendProblem {
   const v = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
   const raw = v.params && typeof v.params === 'object' ? (v.params as Record<string, unknown>) : {};
@@ -66,7 +70,6 @@ export function sendProblemFrom(status: number, value: unknown): SendProblem {
   return {
     status,
     code: typeof v.code === 'string' && /^[a-z_.]{1,64}$/.test(v.code) ? v.code : '',
-    message: typeof v.message === 'string' ? v.message.slice(0, 300) : undefined,
     params,
   };
 }
@@ -136,7 +139,8 @@ export function sendSignature(message: SendMessage, files: readonly { name: stri
  * - `accepted`: the backend took it (sent or unknown); the record is polled.
  * - `inProgress`: the same message is still being sent; its record is polled.
  * - `retry`: it failed passingly; the same request may go again after `waitSeconds`, with the same key.
- * - `noAnswer`: no answer came; it may have gone. Trying again with the same key is safe.
+ * - `noAnswer`: no answer from the backend (none at all, or a timeout or server error without its
+ *   problem body); it may have gone. Trying again with the same key is safe.
  * - `refused`: it did not go and the same request would not change that; a new try is a new message.
  */
 export type SendOutcome =
@@ -158,7 +162,9 @@ export function sendOutcome(status: number, body: unknown, retryAfter: string | 
   const sendId = problem.params.send_id;
   if (problem.code === 'mail.send_in_progress' && typeof sendId === 'string' && UUID.test(sendId)) return { kind: 'inProgress', sendId };
   if (problem.params.retryable === true) return { kind: 'retry', problem, waitSeconds: wait ?? 30 };
-  if (status === 502 && !problem.code) return { kind: 'noAnswer' };
+  // No problem body on a timeout or a server error: a gateway (an edge proxy, a
+  // 520–524) answered, not the backend. The send may have gone; the same key again is safe.
+  if (!problem.code && (status >= 500 || status === 408)) return { kind: 'noAnswer' };
   return wait === null ? { kind: 'refused', problem } : { kind: 'refused', problem, waitSeconds: wait };
 }
 

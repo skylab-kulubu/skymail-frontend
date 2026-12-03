@@ -9,6 +9,7 @@
 //  - "e2e: tekrar"    503 mail.graph_busy (retryable, Retry-After 1), then sent
 //  - "e2e: belirsiz"  202 unknown, and it stays unknown
 //  - "e2e: adres"     202 sent, then from_mismatch
+//  - "e2e: yavaş"     202 sent after 1.5 s (a second press meanwhile must send nothing)
 //  - anything else    202 sent, then confirmed on the first poll
 // An attachment named *.exe is 400 mail.attachment_blocked with its index.
 import { randomUUID } from "node:crypto";
@@ -103,6 +104,7 @@ export function sendRoute(req, res, url, sub, address, { json }) {
       return problem(json, res, 503, "mail.graph_busy", { send_id: record.id, attempts: 1, retryable: true }, 1);
     }
     record.state = subject.includes("e2e: belirsiz") ? "unknown" : "sent";
+    if (subject.includes("e2e: yavaş")) return void setTimeout(() => json(res, 202, record), 1500);
     json(res, 202, record);
   });
   return true;

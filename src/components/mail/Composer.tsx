@@ -178,6 +178,8 @@ export function Composer({
   const attachmentBytes = attachments.reduce((sum, attachment) => sum + attachment.size, 0);
 
   const send = () => {
+    // A second Ctrl/⌘ + Enter or click while the first send goes is no second send.
+    if (sending) return;
     const current = draft();
     const found = draftProblems(current, attachmentBytes).map(draftProblemText);
     if (attachments.some((attachment) => attachment.status !== 'ready')) found.push('Bütün ekler yüklenmeden gönderilemez.');

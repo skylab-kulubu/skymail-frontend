@@ -114,12 +114,36 @@ export async function GET(request: NextRequest): Promise<Response> {
   return new NextResponse(response.body, { status: 200, headers });
 }
 
+/** A stream of `body` that fails once more than `limit` bytes have passed; `over()` says it did. */
+function capped(body: ReadableStream<Uint8Array>, limit: number) {
+  let seen = 0;
+  let over = false;
+  const stream = body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        seen += chunk.byteLength;
+        if (seen > limit) {
+          over = true;
+          controller.error(new Error('send body over the limit'));
+          return;
+        }
+        controller.enqueue(chunk);
+      },
+    }),
+  );
+  return { stream, over: () => over };
+}
+
+const TOO_LARGE = { code: 'mail.too_large', status: 413, params: {} };
+
 /**
- * A new message (ticket 24): the body goes to POST /v1/me/messages as it
- * came (JSON, or multipart with the files), with the window's
- * Idempotency-Key. The answer comes back as data: the send's record (202),
- * or the refusal's code, message and the params the window reads, with
- * Retry-After. No answer from the backend is 504: the message may have gone,
+ * A new message (ticket 24): the body streams to POST /v1/me/messages as it
+ * came (JSON, or multipart with the files), cut at 32 MB, with the window's
+ * Idempotency-Key. The proxy does not run here (src/proxy.ts): it would
+ * buffer the body and cut it at 10 MB; the session is checked here. The
+ * answer comes back as data: the send's record (202), or the refusal's code
+ * and the params the window reads, with Retry-After (never the backend's
+ * message). No answer from the backend is 504: the message may have gone,
  * and the same key again is safe (the backend never sends it twice).
  */
 export async function POST(request: NextRequest): Promise<Response> {
@@ -131,33 +155,37 @@ export async function POST(request: NextRequest): Promise<Response> {
   const type = (request.headers.get('content-type') ?? '').toLowerCase();
   if (!type.startsWith('application/json') && !type.startsWith('multipart/form-data')) return empty(415);
   const length = Number(request.headers.get('content-length') ?? '0');
-  if (length > MAX_SEND_REQUEST_BYTES) return data(413, { code: 'mail.too_large', status: 413, params: {} });
+  if (!Number.isFinite(length) || length >= MAX_SEND_REQUEST_BYTES) return data(413, TOO_LARGE);
   const token = await sessionToken();
   if (!token?.accessToken || token.error) return empty(401);
+  if (!request.body) return empty(400);
 
-  const body = await request.arrayBuffer().catch(() => null);
-  if (!body) return empty(400);
-  if (body.byteLength > MAX_SEND_REQUEST_BYTES) return data(413, { code: 'mail.too_large', status: 413, params: {} });
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token.accessToken}`,
     Accept: 'application/json',
     'Content-Type': request.headers.get('content-type') ?? '',
   };
+  if (length > 0) headers['Content-Length'] = String(length);
   const key = request.headers.get('idempotency-key')?.trim() ?? '';
   // An unusable key is left out: the backend answers mail.idempotency_key_required.
   if (validIdempotencyKey(key)) headers['Idempotency-Key'] = key;
 
+  const body = capped(request.body, MAX_SEND_REQUEST_BYTES);
   let response: Response;
   try {
     response = await fetch(`${backendUrl()}${SEND_PATH}`, {
       method: 'POST',
       headers,
-      body,
+      body: body.stream,
+      // Node's fetch streams a request body only half-duplex.
+      duplex: 'half',
       cache: 'no-store',
       redirect: 'error',
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
-    });
+    } as RequestInit & { duplex: 'half' });
   } catch {
+    // Cut by the limit here: the backend never saw a whole message, so nothing went.
+    if (body.over()) return data(413, TOO_LARGE);
     return data(504, { code: '', status: 504, params: {} });
   }
   if (response.status === 401) return empty(401);

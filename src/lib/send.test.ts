@@ -117,9 +117,20 @@ describe('how a send ended', () => {
     assert.deepEqual(limited.kind === 'refused' && limited.waitSeconds, 40);
   });
 
-  it('keeps only the params the window reads', () => {
+  it('a timeout or server error without the backend\'s problem body is no answer: the same key stays', () => {
+    for (const status of [408, 500, 502, 503, 520, 522, 524]) {
+      assert.deepEqual(sendOutcome(status, null, null), { kind: 'noAnswer' }, String(status));
+      assert.deepEqual(sendOutcome(status, '<html>Bad gateway</html>', null), { kind: 'noAnswer' }, String(status));
+      assert.equal(keepsKey(sendOutcome(status, null, null).kind, true), true);
+    }
+    // The backend's own refusal is one, with its code.
+    assert.equal(sendOutcome(503, { code: 'server.service_unavailable' }, '30').kind, 'refused');
+    assert.equal(sendOutcome(400, null, null).kind, 'refused');
+  });
+
+  it('keeps only the code and the params the window reads, never the backend\'s message', () => {
     const problem = sendProblemFrom(400, { code: 'mail.attachment_blocked', message: 'x', params: { index: 1, other: 'y', nested: {} } });
-    assert.deepEqual(problem.params, { index: 1 });
+    assert.deepEqual(problem, { status: 400, code: 'mail.attachment_blocked', params: { index: 1 } });
     assert.equal(sendProblemFrom(500, '<html>').code, '');
   });
 });

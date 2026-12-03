@@ -102,6 +102,8 @@ export function ComposeScreen({ fromOptions, fromMismatch = false }: ComposeScre
   const lastDraft = useRef<ComposerDraft | null>(null);
   const keyState = useRef<{ key: string; signature: string; last: SendOutcome['kind'] | null }>({ key: '', signature: '', last: null });
   const nextId = useRef(0);
+  // Set from the first moment of a try to its answer: a second press in between sends nothing.
+  const inFlight = useRef(false);
 
   // Leaving with an unsent text asks first (no drafts are kept yet: ticket 17).
   useEffect(() => {
@@ -163,6 +165,8 @@ export function ComposeScreen({ fromOptions, fromMismatch = false }: ComposeScre
   };
 
   const send = async (draft: ComposerDraft) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     lastDraft.current = draft;
     const message = sendMessageOf(draft);
     const signature = sendSignature(
@@ -183,6 +187,7 @@ export function ComposeScreen({ fromOptions, fromMismatch = false }: ComposeScre
     );
     const outcome = sendOutcome(answer.status, answer.body, answer.retryAfter);
     keyState.current = { key, signature, last: outcome.kind };
+    inFlight.current = false;
     setSending(false);
     setFiles((current) => current.map((item) => ({ ...item, status: 'ready', progress: undefined })));
 

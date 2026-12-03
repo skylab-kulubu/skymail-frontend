@@ -78,6 +78,19 @@ test("an address holder sends a new message with an attachment; the record is po
   await expect(page.getByRole("textbox", { name: "Konu" })).toHaveValue("");
 });
 
+test("a second Ctrl+Enter or click while the first send goes sends nothing", async ({ page, signIn }) => {
+  await signIn("member");
+  const requests: Request[] = [];
+  page.on("request", (request) => requests.push(request));
+  await write(page, { to: "ece@ornek-sirket.com", subject: "e2e: yavaş", text: "Deneme" });
+  await page.keyboard.press("Control+Enter");
+  await page.keyboard.press("Control+Enter");
+  await sendButton(page).click();
+  await expect(outcome(page)).toHaveText("Gönderildi.");
+  expect(await sendsOf(page, "e2e: yavaş")).toHaveLength(1);
+  expect(sendCalls(requests).posts).toHaveLength(1);
+});
+
 test("a DK member with an address writes from it alone", async ({ page, signIn }) => {
   await signIn("dkHolder");
   await page.goto("/compose");
@@ -185,7 +198,27 @@ test("only this site's own pages send, and only to the one path", async ({ page,
     expect((await page.request.post(path, { headers: { ...headers, "Sec-Fetch-Site": "same-origin" }, data: message })).status(), path).toBe(405);
   }
   expect((await page.request.post("/api/mail/v1/me/messages", { headers: { "Content-Type": "text/plain", "Sec-Fetch-Site": "same-origin" }, data: "x" })).status()).toBe(415);
+  // The backend's own message never reaches the browser: the window says each code in its own words.
+  const limited = await page.request.post("/api/mail/v1/me/messages", {
+    headers: { ...headers, "Idempotency-Key": "e2e-mesaj-yok", "Sec-Fetch-Site": "same-origin" },
+    data: message.replace("e2e: başka site", "e2e: sınır"),
+  });
+  expect(limited.status()).toBe(429);
+  expect(limited.headers()["retry-after"]).toBe("42");
+  expect(await limited.json()).toEqual({ status: 429, code: "mail.rate_limited", params: { limit: "messages_per_minute", max: 10, retry_after: 42 } });
   // A send's record reads as data, someone else's or a made-up one not at all.
   expect((await page.request.get("/api/mail/v1/me/sends/6f0e5c9a-1b2c-4d3e-8f90-a1b2c3d4e5f6")).status()).toBe(404);
   expect((await page.request.get("/api/mail/v1/me/sends/6f0e5c9a-1b2c-4d3e-8f90-a1b2c3d4e5f6", { headers: { "Sec-Fetch-Site": "cross-site" } })).status()).toBe(403);
+});
+
+test("without a session the site's data routes answer 401, never a sign-in page", async ({ request }) => {
+  const send = await request.post("/api/mail/v1/me/messages", {
+    headers: { "Content-Type": "application/json", "Sec-Fetch-Site": "same-origin", "Idempotency-Key": "e2e-oturum-yok" },
+    data: "{}",
+    maxRedirects: 0,
+  });
+  expect(send.status()).toBe(401);
+  for (const path of ["/api/mail/v1/me/messages/1002", "/api/mail/v1/me/sends/6f0e5c9a-1b2c-4d3e-8f90-a1b2c3d4e5f6"]) {
+    expect((await request.get(path, { maxRedirects: 0 })).status(), path).toBe(401);
+  }
 });
