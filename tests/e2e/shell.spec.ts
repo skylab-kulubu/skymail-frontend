@@ -21,7 +21,7 @@ test("a YK member with an address lands in their inbox and has every part of the
   page.on("request", (request) => browserCalls.push(request.url()));
   await page.goto("/");
   await expect(page).toHaveURL(/\/inbox$/);
-  await expect(page.getByText("Benim postalarım · Gelen")).toBeVisible();
+  await expect(page.getByText("Benim postalarım · Gelen").filter({ visible: true })).toBeVisible();
   for (const name of ["Gelen", "Açık", "Atanan", "Adresler", "Ayarlar"]) await expect(menu(page).getByRole("link", { name, exact: true })).toBeVisible();
   await expect(menu(page).getByRole("link", { name: "Kişi listesi" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Yeni posta" })).toBeVisible();
@@ -61,7 +61,7 @@ test("DK reads the team box and every address holder, and no write control is ev
   await signIn("dk");
   await page.goto("/");
   await expect(page).toHaveURL(/\/team\/open$/);
-  await expect(page.getByText("Salt okur", { exact: true })).toBeVisible();
+  await expect(page.getByText("Salt okur", { exact: true }).filter({ visible: true })).toBeVisible();
   await expect(menu(page).getByRole("link", { name: "Gelen", exact: true })).toHaveCount(0);
   await expectNoWriteControl(page);
 
@@ -76,8 +76,8 @@ test("DK reads the team box and every address holder, and no write control is ev
 
   await people.getByRole("link", { name: /kagan\.kivanc@yildizskylab\.com/ }).click();
   await expect(page).toHaveURL(/\/people\/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\/inbox$/);
-  await expect(page.getByText("kagan.kivanc@yildizskylab.com · Gelen")).toBeVisible();
-  await expect(page.getByText("Salt okur", { exact: true })).toBeVisible();
+  await expect(page.getByText("kagan.kivanc@yildizskylab.com · Gelen").filter({ visible: true })).toBeVisible();
+  await expect(page.getByText("Salt okur", { exact: true }).filter({ visible: true })).toBeVisible();
   await menu(page).getByRole("link", { name: "Gönderilmiş", exact: true }).first().click();
   await expect(page).toHaveURL(/\/people\/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\/sent$/);
   await expectNoWriteControl(page);
