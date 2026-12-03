@@ -1,7 +1,7 @@
-import { Avatar, StateCard } from '@skylab-kulubu/skylcn-ui';
-import { ChevronRight, CircleAlert, Users } from 'lucide-react';
+import { Avatar } from '@skylab-kulubu/skylcn-ui';
+import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
-import { NoAccessHere } from '@/components/shell/PageStates';
+import { NoAccessHere, PeopleState } from '@/components/shell/PageStates';
 import { can } from '@/lib/access';
 import { loadPeople, pageAccess } from '@/lib/access-server';
 import { viewHref } from '@/lib/mail-routes';
@@ -12,8 +12,7 @@ export default async function People() {
   if (!access) return null;
   if (!can(access, 'people')) return <NoAccessHere />;
   const people = await loadPeople();
-  if (people === null) return <StateCard icon={CircleAlert} tone="warning" level={2} title="Kişi listesi okunamadı." className="py-16" />;
-  if (people.length === 0) return <StateCard icon={Users} level={2} title="Etkin adres yok." className="py-16" />;
+  if (people === null || people.length === 0) return <PeopleState failed={people === null} />;
   return (
     <section aria-label="Kişiler" className="flex flex-col">
       <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border">

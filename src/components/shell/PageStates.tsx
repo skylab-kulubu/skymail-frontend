@@ -1,9 +1,13 @@
+'use client';
+
 /**
  * What the shell and its pages show when there is nothing to list yet, when
  * the person may not open a page, and when SkyMail cannot let them in at all.
+ * A client module: the server pages pass it plain props, never an icon
+ * (a component cannot cross from a Server Component into StateCard).
  */
 import { AppShellFill, Button, ErrorScenePage, Notice, StateCard } from '@skylab-kulubu/skylcn-ui';
-import { Inbox, Lock, LogOut, Mail, MailX } from 'lucide-react';
+import { CircleAlert, Inbox, Lock, LogOut, Mail, MailX, Users } from 'lucide-react';
 import { AuthScreen } from '@/components/auth/AuthScreen';
 import type { OwnAddress } from '@/lib/access';
 import { signOutOfKeycloak } from '@/lib/auth/actions';
@@ -33,6 +37,15 @@ export function AddressNotice({ address }: { address: OwnAddress | null }) {
         description={pending ? address.address : undefined}
       />
     </Centered>
+  );
+}
+
+/** DK's Kişiler when skymail-backend's list could not be read, or has nobody. */
+export function PeopleState({ failed }: { failed: boolean }) {
+  return failed ? (
+    <StateCard icon={CircleAlert} tone="warning" level={2} title="Kişi listesi okunamadı." className="py-16" />
+  ) : (
+    <StateCard icon={Users} level={2} title="Etkin adres yok." className="py-16" />
   );
 }
 
