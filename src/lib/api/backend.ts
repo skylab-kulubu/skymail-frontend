@@ -5,7 +5,7 @@
  */
 
 /** Why a call did not answer with data. */
-export type BackendFailure = "unauthorized" | "forbidden" | "unavailable";
+export type BackendFailure = "unauthorized" | "forbidden" | "notFound" | "unavailable";
 
 export type BackendResult<T> = { ok: true; data: T } | { ok: false; failure: BackendFailure; status: number };
 
@@ -31,6 +31,7 @@ export async function callBackend<T>(
   }
   if (response.status === 401) return { ok: false, failure: "unauthorized", status: 401 };
   if (response.status === 403) return { ok: false, failure: "forbidden", status: 403 };
+  if (response.status === 404) return { ok: false, failure: "notFound", status: 404 };
   if (!response.ok) return { ok: false, failure: "unavailable", status: response.status };
   try {
     return { ok: true, data: (await response.json()) as T };
@@ -41,3 +42,9 @@ export async function callBackend<T>(
 
 /** GET /v1/me: who skymail-backend says the caller is. */
 export type Me = { sub: string; name?: string; roles: string[] };
+
+/**
+ * A row of GET /v1/addresses and the answer of GET /v1/me/address (the
+ * caller's pending or active address; 404 `address.not_assigned` when none).
+ */
+export type AddressRow = { address: string; owner_sub: string | null; state: string };

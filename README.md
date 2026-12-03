@@ -4,7 +4,23 @@ SkyMail'in ön yüzü: YK üyelerinin kulüp adresleri (`ad.soyad@yildizskylab.c
 
 Next.js + Auth.js (next-auth v5) + `@skylab-kulubu/skylcn-ui` 0.3.0-onizleme.1 (skylcn-ui'nin tek yayımlanmış sürümü, GitHub sürüm paketi). Görünen ad her yerde **SkyMail**.
 
-Bu sürüm iskelettir: giriş, çıkış, sağlık ucu ve arka uçtan `/v1/me` okuyan bir ana sayfa. Posta arayüzü (klasör menüsü, ileti listesi, okuma bölmesi, yazma penceresi) sıradaki biletlerle gelir.
+Bu sürümde giriş, çıkış, sağlık ucu ve posta kabuğu (menü, yetki, rotalar) var. Listeler, okuma ve yazma sıradaki biletlerle gelir (23, 24, 25); o sayfalar şimdilik "Bu görünüm henüz hazır değil." der.
+
+## Kabuk ve yetki
+
+Kim neyi görür tek yerde: `src/lib/access.ts` (yetenek listesi). Bileşenler rol okumaz, ona sorar. Kişinin rolleri `GET /v1/me`'den, adresi `GET /v1/me/address`'ten gelir (ikisi de sunucudan).
+
+| Kim | Menü |
+|---|---|
+| Etkin kulüp adresi olan (rolü olsun olmasın) | Benim postalarım |
+| `skymail:use`, adresi yok ya da henüz etkin değil | Benim postalarım: "Adresin henüz atanmadı." |
+| YK (`skymail:manage`) | info@ / Sahipsiz, Adresler; Yeni posta, Ayarlar |
+| DK (`skymail:read`) | Kişiler (etkin adresi olan herkes, salt okur), info@ / Sahipsiz (salt okur); üstte "Salt okur" |
+| Ne rolü ne adresi olan | 403 sayfası |
+
+DK'ya hiçbir yazma düğmesi çizilmez (Yeni posta, Yanıtla, Tümünü yanıtla, İlet, Ata, Arşivle, Çöp, Yıldız, Okundu/Okunmadı, toplu seçim, taslak, imza, adres işlemleri): sayfalar `canWrite(access, kapsam)` yanlışsa bu düğmelerin işleyicilerini parçalara hiç vermez.
+
+Rotalar: `/inbox|starred|sent|drafts|archive|junk|trash` (Benim postalarım), `/team/open|assigned|starred|sent|drafts|archive|junk|trash` (info@ / Sahipsiz), `/people` ve `/people/:sub/:görünüm` (DK), `/threads/:id`, `/compose`, `/addresses`, `/settings`. `/` kişinin ilk kutusunu açar. Üst çubuktaki arama ekrandaki görünüme `?q=` ile gider.
 
 ## BFF
 
@@ -22,6 +38,7 @@ Hepsi çalışma anında okunur; sandbox ve production aynı imajı kullanır. �
 | `KEYCLOAK_CLIENT_ID` | | Varsayılan `skymail`. |
 | `KEYCLOAK_CLIENT_SECRET` | evet | `skymail` istemcisinin sırrı; Dokploy'da OpenBao referansı. |
 | `API_URL` | evet | skymail-backend'in sunucudan erişilen adresi. |
+| `ACCOUNT_URL` | | Hesap merkezi adresi; hesap menüsünde "Hesap merkezi" satırı. Boşsa satır çıkmaz. |
 | `CSP_MODE` | | Varsayılan engeller; `report-only` yalnız raporlar (teşhis için). |
 
 Eksik zorunlu değişkenle production süreci başlamaz (`src/instrumentation-node.ts`).

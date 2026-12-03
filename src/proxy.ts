@@ -16,6 +16,7 @@
 import type { NextFetchEvent, NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
+import { isMalformedPath } from "@/lib/mail-routes";
 import {
   contentSecurityPolicy,
   CSP_HEADER_NAMES,
@@ -56,6 +57,8 @@ function withContentSecurityPolicy(request: NextRequest): Response {
 const sessionThenPolicy = Promise.resolve(auth(withContentSecurityPolicy) as unknown as Proxy | Promise<Proxy>);
 
 export async function proxy(request: NextRequest, event: NextFetchEvent): Promise<Response> {
+  // A path that is not valid percent-encoding: Next.js would answer it with a bare 500.
+  if (isMalformedPath(request.nextUrl.pathname)) return new NextResponse(null, { status: 400 });
   return (await sessionThenPolicy)(request, event);
 }
 
