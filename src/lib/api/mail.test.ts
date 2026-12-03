@@ -20,6 +20,8 @@ describe("the backend's paths become this site's", () => {
     assert.equal(backendPathKind('/v1/me/messages/42'), 'message');
     assert.equal(backendPathKind(`/v1/people/${SUB}/messages/42/attachments/AAMkAD%2Fx%3D`), 'attachment');
     assert.equal(backendPathKind('/v1/me/messages/42/remote-images/3'), 'remoteImage');
+    // A Graph id may carry dots and encoded slashes, as long as no segment is a dot one.
+    assert.equal(backendPathKind('/v1/me/messages/42/attachments/AAMk.AD%2Fx.y=='), 'attachment');
     for (const path of [
       '/v1/me/threads/7',
       '/v1/me/messages/0',
@@ -30,6 +32,17 @@ describe("the backend's paths become this site's", () => {
       '/v1/me/messages/42/remote-images/x',
       '/v1/me/trash/empty',
       '/v1/addresses',
+      // Dot segments, plain or encoded, which fetch or the backend would resolve.
+      '/v1/me/messages/42/attachments/.',
+      '/v1/me/messages/42/attachments/..',
+      '/v1/me/messages/42/attachments/%2e',
+      '/v1/me/messages/42/attachments/%2e%2e',
+      '/v1/me/messages/42/attachments/%2E%2e',
+      '/v1/me/messages/42/attachments/.%2e',
+      '/v1/me/messages/42/attachments/%252e%252e',
+      '/v1/me/messages/42/attachments/..%2f..',
+      '/v1/me/messages/42/attachments/AAA%2f..%2fBBB',
+      '/v1/me/messages/42/attachments/%zz',
     ]) {
       assert.equal(backendPathKind(path), null, path);
     }
@@ -51,6 +64,9 @@ describe("the backend's paths become this site's", () => {
       '<img alt="x" data-skymail-remote-src="/v1/me/messages/42/remote-images/0">',
       '<img src="/v1/me/counts">',
       '<a href="https://ornek.com/v1/me">bağ</a>',
+      '<img data-skymail-remote-src="https://a.example/x.png">',
+      '<img src="/v1/me/messages/42/remote-images/1">',
+      '<img data-skymail-remote-src="/v1/me/messages/42/attachments/AAA">',
     ].join('');
     assert.equal(
       mapBodyPaths(html),
@@ -59,6 +75,9 @@ describe("the backend's paths become this site's", () => {
         '<img alt="x" data-skymail-remote-src="/api/mail/v1/me/messages/42/remote-images/0">',
         '<img>',
         '<a href="https://ornek.com/v1/me">bağ</a>',
+        '<img>',
+        '<img>',
+        '<img>',
       ].join(''),
     );
   });

@@ -3,6 +3,7 @@
 import { Button, cn } from '@skylab-kulubu/skylcn-ui';
 import { ImageOff } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MAIL_FILE_PREFIX, REMOTE_IMAGE_PATH } from '@/lib/api/mail';
 import {
   countRemoteImages,
   FRAME_SANDBOX,
@@ -27,13 +28,18 @@ export type SafeHtmlFrameProps = Readonly<{
   className?: string;
 }>;
 
+/** Whether `source` is exactly a remote-image path of this site's file route. */
+function isRemoteImageSource(source: string | null): source is string {
+  return Boolean(source?.startsWith(REMOTE_IMAGE_PREFIX)) && REMOTE_IMAGE_PATH.test(source!.slice(MAIL_FILE_PREFIX.length));
+}
+
 /**
  * Gives each held-back image of `document` its source, at most
  * REMOTE_IMAGE_CONCURRENCY at a time; only a path of this site's file route.
  */
 function loadRemoteImages(document: Document) {
   const images = [...document.querySelectorAll<HTMLImageElement>(`img[${REMOTE_IMAGE_ATTRIBUTE}]`)].filter((image) =>
-    image.getAttribute(REMOTE_IMAGE_ATTRIBUTE)?.startsWith(REMOTE_IMAGE_PREFIX),
+    isRemoteImageSource(image.getAttribute(REMOTE_IMAGE_ATTRIBUTE)),
   );
   startInTurn(images, REMOTE_IMAGE_CONCURRENCY, (image, done) => {
     image.addEventListener('load', done, { once: true });

@@ -15,7 +15,8 @@ import { backendUrl } from '@/lib/runtime-config';
  *   them (SPEC §6.6: allow-listed type, nosniff, inline only for images);
  * - a remote image through the backend's proxy (ticket 23's 03.12 decision).
  *
- * A GET changes nothing: the backend marks nothing read on one.
+ * A GET changes nothing: the backend marks nothing read on one. A request
+ * another site starts (Sec-Fetch-Site same-site or cross-site) is 403.
  */
 export const dynamic = 'force-dynamic';
 
@@ -31,6 +32,11 @@ export async function GET(request: NextRequest): Promise<Response> {
   const url = new URL(request.url);
   const asked = fileRequest(url.pathname, url.search);
   if (!asked) return empty(404);
+  // Only this site's own pages ask (or the person, typing the address): another
+  // site's image or link would otherwise log DK opening a message and fetch a
+  // remote image (the sender's tracking pixel) as the signed-in person.
+  const site = request.headers.get('sec-fetch-site');
+  if (site && site !== 'same-origin' && site !== 'none') return empty(403);
   const token = await sessionToken();
   if (!token?.accessToken || token.error) return empty(401);
 
@@ -39,6 +45,7 @@ export async function GET(request: NextRequest): Promise<Response> {
     response = await fetch(`${backendUrl()}${asked.path}`, {
       headers: { Authorization: `Bearer ${token.accessToken}`, Accept: asked.kind === 'message' ? 'application/json' : '*/*' },
       cache: 'no-store',
+      redirect: 'error',
       signal: AbortSignal.timeout(asked.kind === 'message' ? BACKEND_TIMEOUT_MS : 60_000),
     });
   } catch {

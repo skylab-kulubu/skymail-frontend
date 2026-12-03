@@ -288,7 +288,7 @@ export function MailboxView({ label, view, path, query, list, conversation, conv
           icon={Trash2}
           destructive
           title="Çöp boşaltılsın mı?"
-          description="Çöpteki iletiler görünümünden kalıcı olarak kalkar."
+          description="Çöpteki iletiler kalıcı olarak kalkar; geri alınamaz."
           actionLabel="Çöpü boşalt"
           onAction={async () => {
             const outcome = await actions.emptyTrash();

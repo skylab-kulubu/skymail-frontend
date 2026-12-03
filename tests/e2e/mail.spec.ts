@@ -215,7 +215,15 @@ test("the file route passes only a message, an attachment or a remote image", as
     expect((await page.request.get(path)).status(), path).toBe(404);
   }
   expect((await page.request.post("/api/mail/v1/me/messages/1002/attachments/AAMkAD-sunum")).status()).toBe(405);
-  // Each answer carries a policy of its own, never the page's (which would drop the backend's sandbox).
+  // Another site's image or link never reads as the person (no audit entry, no tracking pixel fetched).
+  for (const site of ["same-site", "cross-site"]) {
+    for (const path of ["/api/mail/v1/me/messages/1002", "/api/mail/v1/me/messages/1002/remote-images/0", "/api/mail/v1/me/messages/1002/attachments/AAMkAD-sunum"]) {
+      expect((await page.request.get(path, { headers: { "Sec-Fetch-Site": site } })).status(), `${site} ${path}`).toBe(403);
+    }
+  }
+  expect((await page.request.get("/api/mail/v1/me/messages/1002", { headers: { "Sec-Fetch-Site": "same-origin" } })).status()).toBe(200);
+  expect((await page.request.get("/api/mail/v1/me/messages/1002/attachments/%2e%2e")).status()).toBe(404);
+    // Each answer carries a policy of its own, never the page's (which would drop the backend's sandbox).
   const message = await page.request.get("/api/mail/v1/me/messages/1002");
   expect(message.status()).toBe(200);
   expect(message.headers()["content-security-policy"]).toContain("sandbox");

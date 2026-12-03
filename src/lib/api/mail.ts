@@ -95,13 +95,31 @@ const VIEW_BASE = `/v1/(?:me|people/${SUB})/messages/[1-9][0-9]{0,17}`;
  * `?inline=1` at most, and a remote image through the backend's proxy.
  */
 export const MESSAGE_PATH = new RegExp(`^${VIEW_BASE}$`);
-export const ATTACHMENT_PATH = new RegExp(`^${VIEW_BASE}/attachments/[A-Za-z0-9_=+.%-]{1,3072}$`);
+export const ATTACHMENT_PATH = new RegExp(`^${VIEW_BASE}/attachments/(?!(?:\\.|%2[eE]){1,2}$)([A-Za-z0-9_=+.%-]{1,3072})$`);
 export const REMOTE_IMAGE_PATH = new RegExp(`^${VIEW_BASE}/remote-images/[0-9]{1,3}$`);
+
+/**
+ * Whether an attachment id (as the path carries it) stays one segment: no
+ * `%25` (an encoding of an encoding; Graph's ids never need it) and, once
+ * decoded, no `.` or `..` between its slashes (fetch and the backend resolve
+ * those).
+ */
+function safeAttachmentId(id: string): boolean {
+  if (/%25/i.test(id)) return false;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(id);
+  } catch {
+    return false;
+  }
+  return !decoded.split('/').some((part) => part === '.' || part === '..');
+}
 
 /** Which kind of backend path `path` is (no query); null for any other. */
 export function backendPathKind(path: string): 'message' | 'attachment' | 'remoteImage' | null {
   if (MESSAGE_PATH.test(path)) return 'message';
-  if (ATTACHMENT_PATH.test(path)) return 'attachment';
+  const attachment = ATTACHMENT_PATH.exec(path);
+  if (attachment) return safeAttachmentId(attachment[1]) ? 'attachment' : null;
   if (REMOTE_IMAGE_PATH.test(path)) return 'remoteImage';
   return null;
 }
@@ -119,18 +137,22 @@ export function siteFilePath(backendPath: string): string | null {
   return null;
 }
 
-const BODY_PATH_ATTRIBUTE = /(\s)(src|data-skymail-remote-src)="(\/v1\/[^"]*)"/gi;
+const CID_SOURCE = /(\s)src="(\/v1\/[^"]*)"/gi;
+const REMOTE_SOURCE = /(\s)data-skymail-remote-src="([^"]*)"/gi;
 
 /**
- * The body's backend paths as this site's: a cid: image's src and a remote
- * image's data-skymail-remote-src. A path of any other shape loses its
- * attribute. The backend's serializer always quotes with ".
+ * The body's backend paths as this site's: a cid: image's src (an attachment
+ * path only) and a remote image's data-skymail-remote-src (a remote-image
+ * path only). Any other value loses its attribute. The backend's serializer
+ * always quotes with ".
  */
 export function mapBodyPaths(html: string): string {
-  return html.replace(BODY_PATH_ATTRIBUTE, (_, space: string, name: string, value: string) => {
-    const site = siteFilePath(value.replace(/&amp;/g, '&'));
-    return site ? `${space}${name}="${site}"` : '';
-  });
+  const map = (kind: 'attachment' | 'remoteImage') => (_: string, space: string, value: string) => {
+    const backend = value.replace(/&amp;/g, '&');
+    const site = backendPathKind(backend.split('?')[0]) === kind ? siteFilePath(backend) : null;
+    return site ? `${space}${kind === 'attachment' ? 'src' : 'data-skymail-remote-src'}="${site}"` : '';
+  };
+  return html.replace(CID_SOURCE, map('attachment')).replace(REMOTE_SOURCE, map('remoteImage'));
 }
 
 function address(value: BackendAddress | null | undefined): MailAddress {
