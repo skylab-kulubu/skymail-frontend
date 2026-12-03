@@ -31,7 +31,8 @@ async function write(page: Page, { to, subject, text }: { to: string; subject: s
 
 const sendButton = (page: Page) => page.getByRole("button", { name: "Gönder", exact: true });
 const outcome = (page: Page) => page.getByRole("status").filter({ hasText: /\S/ });
-const problem = (page: Page) => page.getByRole("alert").filter({ hasText: /\S/ });
+/** What the window says under the text after a try (not an attachment's own error). */
+const problem = (page: Page) => page.locator("section footer").getByRole("alert");
 
 function sendCalls(requests: Request[]) {
   return {
@@ -77,14 +78,16 @@ test("an address holder sends a new message with an attachment; the record is po
   await expect(page.getByRole("textbox", { name: "Konu" })).toHaveValue("");
 });
 
-test("a DK member with an address writes from it alone; YK too until info@ sending is there", async ({ page, signIn }) => {
+test("a DK member with an address writes from it alone", async ({ page, signIn }) => {
   await signIn("dkHolder");
   await page.goto("/compose");
   await expect(page.getByRole("heading", { name: "Yeni posta", level: 2 })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Kimden" })).toHaveCount(0);
   await expect(page.getByText("kagan.kivanc@yildizskylab.com", { exact: true })).toBeVisible();
   await expect(page.getByText("info@yildizskylab.com")).toHaveCount(0);
+});
 
+test("YK writes from their own address until info@ sending is there; without one they are told so", async ({ page, signIn }) => {
   await signIn("yk");
   await page.goto("/compose");
   await expect(page.getByRole("combobox", { name: "Kimden" })).toHaveCount(0);
@@ -92,7 +95,9 @@ test("a DK member with an address writes from it alone; YK too until info@ sendi
   await expect(page.getByText("info@yildizskylab.com")).toHaveCount(0);
   // Drafts and signatures wait for skymail-backend (ticket 17): no control for them.
   await expect(page.getByRole("button", { name: "Taslağı sil" })).toHaveCount(0);
+});
 
+test("YK without an address is told info@ sending is not open yet", async ({ page, signIn }) => {
   await signIn("ykNoAddress");
   await page.goto("/compose");
   await expect(page.getByRole("heading", { name: "info@ adına gönderim henüz açılmadı." })).toBeVisible();
@@ -142,6 +147,7 @@ test("an unclear send is never sent again; a blocked file is named", async ({ pa
   ]);
   await sendButton(page).click();
   await expect(problem(page)).toHaveText("“kur.exe” gönderilemez: programlar ve betikler ek olamaz.");
+  await expect(page.getByRole("list", { name: "Ekler" }).getByText("Bu tür dosya gönderilemez.")).toBeVisible();
   await page.getByRole("button", { name: "Kaldır: kur.exe" }).click();
 
   await page.getByRole("textbox", { name: "Konu" }).fill("e2e: belirsiz");
