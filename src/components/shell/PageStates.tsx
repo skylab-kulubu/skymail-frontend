@@ -1,0 +1,81 @@
+/**
+ * What the shell and its pages show when there is nothing to list yet, when
+ * the person may not open a page, and when SkyMail cannot let them in at all.
+ */
+import { AppShellFill, Button, ErrorScenePage, Notice, StateCard } from '@skylab-kulubu/skylcn-ui';
+import { Inbox, Lock, LogOut, Mail, MailX } from 'lucide-react';
+import { AuthScreen } from '@/components/auth/AuthScreen';
+import type { OwnAddress } from '@/lib/access';
+import { signOutOfKeycloak } from '@/lib/auth/actions';
+
+function Centered({ children }: { children: React.ReactNode }) {
+  return <AppShellFill className="items-center justify-center">{children}</AppShellFill>;
+}
+
+/** A page whose content comes with a later ticket (lists 23 and 25, writing 24). */
+export function ViewPlaceholder({ title }: { title: string }) {
+  return (
+    <Centered>
+      <StateCard icon={Inbox} title={title} level={2} description="Bu görünüm henüz hazır değil." />
+    </Centered>
+  );
+}
+
+/** "Benim postalarım" for someone whose address is missing or not active yet (SPEC §4). */
+export function AddressNotice({ address }: { address: OwnAddress | null }) {
+  const pending = address?.state === 'pending';
+  return (
+    <Centered>
+      <StateCard
+        icon={MailX}
+        level={2}
+        title={pending ? 'Adresin henüz etkin değil.' : 'Adresin henüz atanmadı.'}
+        description={pending ? address.address : undefined}
+      />
+    </Centered>
+  );
+}
+
+/** A page the person may not open, reached by its address. */
+export function NoAccessHere() {
+  return (
+    <Centered>
+      <StateCard icon={Lock} tone="warning" level={2} title="Bu sayfayı açma yetkin yok." />
+    </Centered>
+  );
+}
+
+function SignOutButton() {
+  return (
+    <form action={signOutOfKeycloak}>
+      <Button type="submit" variant="outline">
+        <LogOut aria-hidden size={16} /> Çıkış yap
+      </Button>
+    </form>
+  );
+}
+
+/** Neither a SkyMail role nor a club address: the 403 page. */
+export function ForbiddenPage() {
+  return (
+    <ErrorScenePage kind="forbidden" variant="B" title="SkyMail'e erişimin yok" description="Kulüp adresi ya da SkyMail yetkisi olmayan hesap giremez.">
+      <SignOutButton />
+    </ErrorScenePage>
+  );
+}
+
+/** skymail-backend does not answer. */
+export function UnavailablePage({ status }: { status: number }) {
+  return <ErrorScenePage kind="unavailable" status={status} variant={status === 504 ? 'B' : 'A'} href="/" />;
+}
+
+/** skymail-backend refused the session's token. */
+export function RejectedSessionPage() {
+  return (
+    <AuthScreen Icon={Mail} tone="warning" title="SkyMail" actions={<SignOutButton />}>
+      <Notice tone="warning" role="alert">
+        Oturumun SkyMail tarafından kabul edilmedi. Çıkış yapıp yeniden gir.
+      </Notice>
+    </AuthScreen>
+  );
+}

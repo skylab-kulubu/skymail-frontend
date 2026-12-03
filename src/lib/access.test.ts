@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { accessOf, can, canRead, canWrite, hasAccess, ROLE, type OwnAddress } from './access';
+
+const ACTIVE: OwnAddress = { address: 'ayse.yilmaz@yildizskylab.com', state: 'active' };
+const PENDING: OwnAddress = { address: 'ayse.yilmaz@yildizskylab.com', state: 'pending' };
+
+const yk = accessOf({ roles: [ROLE.use, ROLE.manage], address: ACTIVE });
+const ykWithoutAddress = accessOf({ roles: [ROLE.use, ROLE.manage], address: null });
+const dk = accessOf({ roles: [ROLE.read], address: null });
+const holder = accessOf({ roles: [], address: ACTIVE });
+const nobody = accessOf({ roles: [], address: null });
+
+describe('the capability list', () => {
+  it('gives YK with an address everything but Kişiler', () => {
+    assert.deepEqual(yk.capabilities, ['ownMail', 'teamRead', 'teamWrite', 'addresses', 'compose', 'settings']);
+  });
+
+  it('opens "Benim postalarım" by the active address, not by skymail:use', () => {
+    assert.deepEqual(holder.capabilities, ['ownMail', 'compose', 'settings']);
+    assert.equal(can(ykWithoutAddress, 'ownMail'), false);
+    assert.equal(can(ykWithoutAddress, 'ownMailWaiting'), true);
+    assert.equal(can(ykWithoutAddress, 'teamWrite'), true);
+  });
+
+  it('says a pending address is not there yet, with or without a role', () => {
+    const pending = accessOf({ roles: [ROLE.use, ROLE.manage], address: PENDING });
+    assert.equal(can(pending, 'ownMail'), false);
+    assert.equal(can(pending, 'ownMailWaiting'), true);
+    assert.deepEqual(accessOf({ roles: [], address: PENDING }).capabilities, ['ownMailWaiting']);
+  });
+
+  it('gives DK reading only: the team box and Kişiler', () => {
+    assert.deepEqual(dk.capabilities, ['teamRead', 'people']);
+    assert.equal(canWrite(dk, { kind: 'team' }), false);
+    assert.equal(canWrite(dk, { kind: 'person', sub: 'x' }), false);
+    assert.equal(canWrite(dk, { kind: 'personal' }), false);
+  });
+
+  it('lets a DK member who holds an address write in their own box only', () => {
+    const dkHolder = accessOf({ roles: [ROLE.read], address: ACTIVE });
+    assert.equal(canWrite(dkHolder, { kind: 'personal' }), true);
+    assert.equal(canWrite(dkHolder, { kind: 'team' }), false);
+    assert.equal(can(dkHolder, 'addresses'), false);
+  });
+
+  it('has nothing for someone with neither a role nor an address', () => {
+    assert.deepEqual(nobody.capabilities, []);
+    assert.equal(hasAccess(nobody), false);
+    assert.equal(hasAccess(holder), true);
+  });
+
+  it('ignores roles that are not SkyMail’s', () => {
+    assert.deepEqual(accessOf({ roles: ['skynotify:access'], address: null }).capabilities, []);
+  });
+
+  it('writes in a scope only where it reads', () => {
+    for (const access of [yk, ykWithoutAddress, dk, holder, nobody]) {
+      for (const scope of [{ kind: 'personal' }, { kind: 'team' }, { kind: 'person', sub: 's' }] as const) {
+        if (canWrite(access, scope)) assert.equal(canRead(access, scope), true);
+      }
+    }
+    assert.equal(canRead(yk, { kind: 'person', sub: 's' }), false);
+    assert.equal(canRead(dk, { kind: 'person', sub: 's' }), true);
+  });
+});

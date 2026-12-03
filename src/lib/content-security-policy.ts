@@ -10,7 +10,11 @@
  * skymail-backend with the session's token), so connect-src is 'self' alone.
  * Scripts run only with the nonce and what they load ('strict-dynamic').
  * Styles may be inline (next/font and React style attributes). Mail bodies
- * will be shown in a sandboxed frame with a policy of their own (ticket 23).
+ * show in SafeHtmlFrame's sandboxed srcdoc frame, which carries a policy of
+ * its own and inherits this one: images there load only from this origin
+ * (the cid: path and the backend's image proxy, ticket 23), so a sender's
+ * remote image never reaches the reader's browser directly, even after
+ * "Görselleri göster" (SPEC §6.6). img-src is not opened outward.
  *
  * The policy blocks by default; `CSP_MODE=report-only` sends it as
  * Content-Security-Policy-Report-Only instead (to diagnose). X-Frame-Options (next.config.ts) keeps

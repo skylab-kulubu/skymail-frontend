@@ -26,9 +26,10 @@ describe("a call to skymail-backend", () => {
     assert.deepEqual(result, { ok: false, failure: "unauthorized", status: 401 });
   });
 
-  it("tells a refused token, a missing role and an outage apart", async () => {
+  it("tells a refused token, a missing role, a missing record and an outage apart", async () => {
     assert.equal((await callBackend("http://x", "/v1/me", "t", answering(401, {}))).ok, false);
     assert.deepEqual(await callBackend("http://x", "/v1/me", "t", answering(403, {})), { ok: false, failure: "forbidden", status: 403 });
+    assert.deepEqual(await callBackend("http://x", "/v1/me/address", "t", answering(404, {})), { ok: false, failure: "notFound", status: 404 });
     assert.deepEqual(await callBackend("http://x", "/v1/me", "t", answering(503, {})), { ok: false, failure: "unavailable", status: 503 });
     assert.deepEqual(await callBackend("http://x", "/v1/me", "t", answering(200, "not json")), { ok: false, failure: "unavailable", status: 200 });
     const down = (async () => {

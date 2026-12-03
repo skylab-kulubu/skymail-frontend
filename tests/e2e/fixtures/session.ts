@@ -11,10 +11,17 @@
 import { encode } from "next-auth/jwt";
 import { E2E_AUTH_SECRET, E2E_BASE_URL } from "./env";
 
+/**
+ * The people of the browser tests. Their club addresses are the fake
+ * backend's (fake-backend.mjs ADDRESSES): yk and member hold one, ykNoAddress
+ * and outsider do not.
+ */
 export const PROFILES = {
   yk: { sub: "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12", name: "Ayşe Yılmaz", roles: ["skymail:use", "skymail:manage"] },
+  ykNoAddress: { sub: "2b7e4a90-1c3d-4e5f-8a6b-9c0d1e2f3a4b", name: "Mert Kaya", roles: ["skymail:use", "skymail:manage"] },
   dk: { sub: "6f3b8d21-9a4c-4e7f-b2d0-3c8e5a1f7b64", name: "Zeynep Arslan", roles: ["skymail:read"] },
   member: { sub: "8d0f5c2e-6b1a-4c3e-9f27-5a1d3b7e9c41", name: "Ali Veli", roles: [] as string[] },
+  outsider: { sub: "9e1a3c5b-7d2f-4a6e-b8c0-1f3e5a7c9b2d", name: "Can Demir", roles: [] as string[] },
 } as const;
 
 export type Profile = keyof typeof PROFILES;
