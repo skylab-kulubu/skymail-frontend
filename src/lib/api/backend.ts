@@ -1,0 +1,43 @@
+/**
+ * skymail-backend, called from this server only (SkyMail is a BFF): the
+ * session's access token goes as the bearer, the browser never sees it.
+ * Pure enough to test: the base URL, the token and fetch are passed in.
+ */
+
+/** Why a call did not answer with data. */
+export type BackendFailure = "unauthorized" | "forbidden" | "unavailable";
+
+export type BackendResult<T> = { ok: true; data: T } | { ok: false; failure: BackendFailure; status: number };
+
+/** How long a call may take before the page says the service is unavailable. */
+export const BACKEND_TIMEOUT_MS = 10_000;
+
+export async function callBackend<T>(
+  base: string,
+  path: string,
+  accessToken: string | undefined,
+  fetchImpl: typeof globalThis.fetch = globalThis.fetch,
+): Promise<BackendResult<T>> {
+  if (!accessToken) return { ok: false, failure: "unauthorized", status: 401 };
+  let response: Response;
+  try {
+    response = await fetchImpl(`${base}${path}`, {
+      headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
+    });
+  } catch {
+    return { ok: false, failure: "unavailable", status: 0 };
+  }
+  if (response.status === 401) return { ok: false, failure: "unauthorized", status: 401 };
+  if (response.status === 403) return { ok: false, failure: "forbidden", status: 403 };
+  if (!response.ok) return { ok: false, failure: "unavailable", status: response.status };
+  try {
+    return { ok: true, data: (await response.json()) as T };
+  } catch {
+    return { ok: false, failure: "unavailable", status: response.status };
+  }
+}
+
+/** GET /v1/me: who skymail-backend says the caller is. */
+export type Me = { sub: string; name?: string; roles: string[] };
