@@ -36,6 +36,7 @@ describe('the shell header', () => {
   it('says "Salt okur" where DK reads, and nowhere YK writes', () => {
     assert.equal(isReadOnlyPlace(locate('/team/open'), dk), true);
     assert.equal(isReadOnlyPlace(locate('/people'), dk), true);
+    assert.equal(isReadOnlyPlace(locate('/addresses'), dk), true);
     assert.equal(isReadOnlyPlace(locate('/people/s-1/inbox'), dk), true);
     assert.equal(isReadOnlyPlace(locate('/team/open'), yk), false);
     assert.equal(isReadOnlyPlace(locate('/people'), yk), false);

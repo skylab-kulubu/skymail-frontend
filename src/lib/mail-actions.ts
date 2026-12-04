@@ -9,6 +9,8 @@
  * /v1/people) is never written; DK's team box neither: skymail-backend
  * refuses both, and the pages never hand these to DK.
  */
+import { can } from '@/lib/access';
+import { pageAccess } from '@/lib/access-server';
 import { callBackend } from '@/lib/api/backend';
 import { sessionToken } from '@/lib/auth/server-token';
 import { isStateAction, validIds, type ActionOutcome, type StateAction } from '@/lib/mail-state';
@@ -45,13 +47,21 @@ export async function emptyOwnTrash(): Promise<ActionOutcome> {
   return result.ok ? { ok: true } : { ok: false, status: result.status };
 }
 
+/** Whether the caller writes in the team box (YK); DK's write stops here, before the backend. */
+async function teamWriter(): Promise<boolean> {
+  const access = await pageAccess();
+  return access !== null && can(access, 'teamWrite');
+}
+
 /** One change of the team's state, for all of YK (POST /v1/team/messages/batch). */
 export async function changeTeamState(action: StateAction, target: { messageIds?: string[]; threadIds?: string[] }): Promise<ActionOutcome> {
+  if (!(await teamWriter())) return { ok: false, status: 403 };
   return change('/v1/team', action, target);
 }
 
 /** Hides every message of the team's trash from the team's view for good (POST /v1/team/trash/empty). */
 export async function emptyTeamTrash(): Promise<ActionOutcome> {
+  if (!(await teamWriter())) return { ok: false, status: 403 };
   const result = await post<{ hidden: number }>('/v1/team/trash/empty', {});
   return result.ok ? { ok: true } : { ok: false, status: result.status };
 }
@@ -68,6 +78,7 @@ export async function setTeamAssignees(plan: AssignmentPlan): Promise<AssignOutc
   if ((plan?.add !== null && add === null) || remove === null || remove.some((call) => call === null) || (add === null && remove.length === 0)) {
     return { ok: false, status: 400 };
   }
+  if (!(await teamWriter())) return { ok: false, status: 403 };
   const calls = [...(add ? [{ way: 'assign', call: add }] : []), ...remove.map((call) => ({ way: 'unassign', call: call! }))];
   for (const { way, call } of calls) {
     const result = await post<unknown>(`/v1/team/messages/${call.messageId}/${way}`, { addresses: call.addresses });

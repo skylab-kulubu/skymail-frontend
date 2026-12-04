@@ -149,11 +149,13 @@ function readJson(req) {
 export function teamRoute(req, res, url, who, { json, isActive }) {
   const rest = url.pathname.slice("/v1/team".length);
   const yk = who.roles.includes("skymail:manage");
-  if (!yk && !who.roles.includes("skymail:read")) return json(res, 403, { code: "server.forbidden", status: 403 }), true;
+  // Every write refused is written down first (__log denied): DK's tests check that none ever came.
+  const deny = () => (log.denied.push({ sub: who.sub, method: req.method, path: url.pathname }), json(res, 403, { code: "server.forbidden", status: 403 }), true);
+  if (!yk && !who.roles.includes("skymail:read")) return deny();
   const q = Object.fromEntries(url.searchParams);
 
   if (req.method !== "GET" || /^\/(drafts|sends|messages\/\d+\/compose)/.test(rest)) {
-    if (!yk && req.method !== "GET") return json(res, 403, { code: "server.forbidden", status: 403 }), true;
+    if (!yk && req.method !== "GET") return deny();
     if (req.method === "POST" && rest === "/messages/batch") {
       readJson(req).then((body) => {
         const ids = new Set(body.message_ids ?? []);

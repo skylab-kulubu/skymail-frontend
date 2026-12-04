@@ -191,7 +191,10 @@ export function MailboxView({
   const { messages, renderBody } = useMessageBodies(conversation?.messages ?? null, messagesPath);
 
   // Another conversation, or none: the reply that was being written beside it is kept as a draft and closed.
-  useEffect(() => setAnswering(null), [openId]);
+  useEffect(() => {
+    setAnswering(null);
+    setAssigning(false);
+  }, [openId]);
 
   const open = (id: string) => {
     setFollowCurrent(false);
@@ -227,7 +230,10 @@ export function MailboxView({
   const onAction = async (action: MessageAction) => {
     if (!openId) return;
     if (action === 'assign') {
-      if (assign && conversation) setAssigning(true);
+      if (!assign || !conversation) return;
+      setAssigning(true);
+      // The assignees are read again: another YK member may have assigned it meanwhile.
+      startTransition(() => router.refresh());
       return;
     }
     if (action === 'reply' || action === 'replyAll' || action === 'forward') {
@@ -442,10 +448,10 @@ export function MailboxView({
         )}
       </div>
       <ShortcutHelp open={help} onOpenChange={setHelp} />
-      {assign && conversation ? (
+      {assign && conversation && assigning ? (
         <AssignDialog
           key={conversation.id}
-          open={assigning}
+          open
           onOpenChange={setAssigning}
           messages={conversation.messages}
           addresses={assign.addresses}

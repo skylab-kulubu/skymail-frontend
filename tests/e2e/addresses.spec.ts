@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { E2E_BACKEND_URL } from "./fixtures/env";
+import { PROFILES } from "./fixtures/session";
 
 /**
  * "Adresler" (ticket 25) against the fake backend: it changes only the rows
@@ -10,12 +11,50 @@ import { E2E_BACKEND_URL } from "./fixtures/env";
 test.describe.configure({ mode: "serial" });
 
 type Change = { sub: string; action: string; address?: string; from_sub?: string; to_sub?: string };
+type Log = { changes: Change[]; denied: { sub: string }[] };
+
+async function backendLog(page: Page): Promise<Log> {
+  return (await (await page.request.get(`${E2E_BACKEND_URL}/__log`)).json()) as Log;
+}
 
 async function changes(page: Page): Promise<Change[]> {
-  return ((await (await page.request.get(`${E2E_BACKEND_URL}/__log`)).json()) as { changes: Change[] }).changes.filter((c) => c.sub === "addresses");
+  return (await backendLog(page)).changes.filter((c) => c.sub === "addresses");
+}
+
+/** Answers the confirmation window that asks before a change. */
+async function confirm(page: Page, title: string, action: string) {
+  const dialog = page.getByRole("alertdialog", { name: title });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: action, exact: true }).click();
+  await expect(dialog).toHaveCount(0);
 }
 
 const row = (page: Page, address: string) => page.getByRole("list", { name: "Adresler" }).getByRole("listitem").filter({ hasText: address });
+
+test("DK reads the whole of Adresler and changes nothing: no button, no write sent (Yusuf, 2026-12-04)", async ({ page, signIn }) => {
+  await signIn("dk");
+  await page.goto("/");
+  await page.locator("aside").getByRole("link", { name: "Adresler" }).click();
+  await expect(page).toHaveURL(/\/addresses$/);
+  await expect(page.getByText("Salt okur", { exact: true }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Özet" }).getByText("Karar bekleyen", { exact: true })).toBeVisible();
+  const list = page.getByRole("list", { name: "Adresler" });
+  await expect(list.getByRole("listitem").first()).toBeVisible();
+  // Every row is there, the open release question too (this test runs before YK answers it), and no row has a button.
+  await expect(row(page, "can.ozturk@yildizskylab.com").getByText("YK'dan çıktı. Adres bırakılsın mı?")).toBeVisible();
+  await expect(list.getByRole("button")).toHaveCount(0);
+  for (const name of ["Bırak", "Kalsın", "Geri ver", "İletileri devret", "Exchange'te eklendi", "Atamayı geri al"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+  await page.getByRole("searchbox", { name: "Adres ara" }).fill("ece");
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+
+  // Reading the plan is reading.
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Exchange planını indir" }).click();
+  expect((await download).suggestedFilename()).toMatch(/^exchange-plani-/);
+
+  await page.waitForTimeout(1000);
+  expect((await backendLog(page)).denied.filter((d) => d.sub === PROFILES.dk.sub)).toEqual([]);
+});
 
 test("YK sees every address with the strip, the filters and what each row waits for", async ({ page, signIn }) => {
   await signIn("yk");
@@ -48,12 +87,14 @@ test("the alias added in Exchange makes a pending address active; a released one
   const ece = row(page, "ece.kaya@yildizskylab.com");
   await expect(ece.getByText("Exchange bekliyor", { exact: true })).toBeVisible();
   await ece.getByRole("button", { name: "Exchange'te eklendi" }).click();
+  await confirm(page, "Exchange'te eklendi mi?", "Exchange'te eklendi");
   await expect(ece.getByText("Etkin", { exact: true })).toBeVisible();
 
   const sayman = row(page, "eski.sayman@yildizskylab.com");
   // The person was erased: the address is never given back to them.
   await expect(sayman.getByRole("button", { name: "Geri ver" })).toHaveCount(0);
   await sayman.getByRole("button", { name: "Exchange'ten kaldırıldı" }).click();
+  await confirm(page, "Exchange'ten kaldırıldı mı?", "Exchange'ten kaldırıldı");
   await expect(sayman.getByText("Kaldırıldı", { exact: true })).toBeVisible();
   expect((await changes(page)).map((c) => `${c.action} ${c.address}`)).toEqual(
     expect.arrayContaining(["confirm-exchange ece.kaya@yildizskylab.com", "confirm-removed eski.sayman@yildizskylab.com"]),

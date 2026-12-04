@@ -106,7 +106,7 @@ export function mailboxOf(sub, address) {
 }
 
 /** What the page asked: every change, and how many remote images were fetched at once at most. */
-export const log = { changes: [], remoteNow: 0, remoteMost: 0, remoteFetched: 0 };
+export const log = { changes: [], remoteNow: 0, remoteMost: 0, remoteFetched: 0, denied: [] };
 
 const inView = (m, view, own) => {
   const s = m.state;

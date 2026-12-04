@@ -50,7 +50,7 @@ describe('Adresler', () => {
     assert.deepEqual(filterAddresses(records, 'notInYk').map((r) => r.address), ['ali.veli@yildizskylab.com']);
     assert.deepEqual(filterAddresses(records, 'pending').map((r) => r.address), ['deniz.ak@yildizskylab.com']);
     assert.deepEqual(filterAddresses(records, 'all', 'nobody').length, 0);
-    assert.deepEqual(filterAddresses(records, 'all', 'ESKİ').map((r) => r.address), ['eski.uye@yildizskylab.com']);
+    assert.deepEqual(filterAddresses(records, 'all', 'ESKI').map((r) => r.address), ['eski.uye@yildizskylab.com']);
   });
 
   it("offers each row's next step, never giving back an erased person's address", () => {

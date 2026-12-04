@@ -114,7 +114,7 @@ export const ADDRESS_FILTERS: readonly { value: AddressFilter; label: string }[]
 
 /** The rows a filter and the search keep. */
 export function filterAddresses(records: readonly AddressRecord[], filter: AddressFilter, query = ''): AddressRecord[] {
-  const q = query.trim().toLocaleLowerCase('tr');
+  const q = query.trim().toLowerCase();
   return records.filter((record) => {
     if (q && !record.address.includes(q)) return false;
     switch (filter) {

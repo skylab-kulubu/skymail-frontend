@@ -48,13 +48,19 @@ import {
 export type AddressesScreenProps = Readonly<{
   /** GET /v1/addresses, by address; null when it could not be read. */
   records: readonly AddressRecord[] | null;
+  /** YK changes the addresses; DK reads the same screen without a single write control (Yusuf, 2026-12-04). */
+  writable: boolean;
 }>;
 
-/** The changes that ask first: they close someone's mail or take an assignment back. */
+/** The changes that ask first: each changes someone's mail or what Exchange is asked to do. */
 const CONFIRM: Partial<Record<AddressAction, { title: string; description: string; destructive: boolean }>> = {
-  release: { title: 'Adres bırakılsın mı?', description: "Kişinin postası hemen kapanır; adres 12 ay kimseye verilmez.", destructive: true },
+  release: { title: 'Adres bırakılsın mı?', description: 'Kişinin postası hemen kapanır; adres 12 ay kimseye verilmez.', destructive: true },
   answerRelease: { title: 'Adres bırakılsın mı?', description: "Kişi YK'dan çıktı. Postası hemen kapanır; adres 12 ay kimseye verilmez.", destructive: true },
   cancel: { title: 'Atama geri alınsın mı?', description: "Adres Exchange'e eklenmeden geri alınır.", destructive: true },
+  confirmExchange: { title: "Exchange'te eklendi mi?", description: 'Kişinin postası açılır ve kişiye bildirilir.', destructive: false },
+  giveBack: { title: 'Adres geri verilsin mi?', description: 'Adres önceki sahibine döner.', destructive: false },
+  requestRemoval: { title: "Exchange'ten kaldırılsın mı?", description: 'Adres Exchange planına kaldırılacak olarak yazılır.', destructive: true },
+  confirmRemoved: { title: "Exchange'ten kaldırıldı mı?", description: 'Bu adrese gelen posta artık geri döner.', destructive: true },
 };
 
 type Pending = { action: AddressAction; record: AddressRecord };
@@ -65,7 +71,7 @@ type Pending = { action: AddressAction; record: AddressRecord };
  * the address released or kept when its owner left YK, given back, asked
  * off Exchange, and a leaver's mail given to a successor. YK's alone.
  */
-export function AddressesScreen({ records }: AddressesScreenProps) {
+export function AddressesScreen({ records, writable }: AddressesScreenProps) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [filter, setFilter] = useState<AddressFilter>('all');
@@ -84,14 +90,15 @@ export function AddressesScreen({ records }: AddressesScreenProps) {
 
   const fail = (outcome: Extract<AddressOutcome, { ok: false }>) => setFailure(addressFailureText(outcome));
 
-  const run = async ({ action, record }: Pending) => {
+  /** One change; its failure is said by the confirmation window when one asked, else above the list. */
+  const run = async ({ action, record }: Pending, confirmed = false) => {
     if (action === 'reassign') return;
     setFailure(null);
     setBusy(record.address);
     const outcome = await changeAddress(action, record.address, action === 'giveBack' ? record.ownerSub : undefined);
     setBusy(null);
     refresh();
-    if (!outcome.ok) fail(outcome);
+    if (!outcome.ok && !confirmed) fail(outcome);
     return outcome;
   };
 
@@ -155,7 +162,9 @@ export function AddressesScreen({ records }: AddressesScreenProps) {
         {records ? (
           <div className="flex w-full flex-col gap-2 md:flex-row md:items-center">
             <SearchInput value={query} onValueChange={setQuery} size="sm" placeholder="Adres ara" aria-label="Adres ara" className="md:w-64" />
-            <FilterPills value={filter} onValueChange={setFilter} options={pills} aria-label="Süzgeç" className="min-w-0 overflow-x-auto" />
+            <div className="max-w-full min-w-0 overflow-x-auto">
+              <FilterPills value={filter} onValueChange={setFilter} options={pills} aria-label="Süzgeç" className="[&>button]:shrink-0 [&>button]:whitespace-nowrap" />
+            </div>
           </div>
         ) : null}
       </PageHeader>
@@ -181,7 +190,13 @@ export function AddressesScreen({ records }: AddressesScreenProps) {
       ) : (
         <ul aria-label="Adresler" className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
           {shown.map((record) => (
-            <AddressRow key={record.address} record={record} actions={addressActions(record, all)} busy={busy === record.address} onAction={(action) => choose(action, record)} />
+            <AddressRow
+              key={record.address}
+              record={record}
+              actions={writable ? addressActions(record, all) : []}
+              busy={busy === record.address}
+              onAction={(action) => choose(action, record)}
+            />
           ))}
         </ul>
       )}
@@ -194,7 +209,7 @@ export function AddressesScreen({ records }: AddressesScreenProps) {
           destructive={CONFIRM[confirming.action]!.destructive}
           actionLabel={ACTION_LABEL[confirming.action]}
           onAction={async () => {
-            const outcome = await run(confirming);
+            const outcome = await run(confirming, true);
             if (outcome && !outcome.ok) throw new Error(addressFailureText(outcome));
           }}
           failureMessage={(error) => (error instanceof Error ? error.message : 'İşlem tamamlanamadı.')}
@@ -276,7 +291,7 @@ function ReassignDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>İletileri devret</DialogTitle>
-          <DialogDescription>{leaver.address} adresine gelmiş iletiler seçilen kişiye atanır.</DialogDescription>
+          <DialogDescription>{leaver.address}: kişinin bütün postaları seçilen kişiye atanır.</DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-3">
           <Field label="Kime">

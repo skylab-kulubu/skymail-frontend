@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { E2E_BACKEND_URL } from "./fixtures/env";
-import { PROFILES } from "./fixtures/session";
+import { accessToken, PROFILES } from "./fixtures/session";
 
 /**
  * "info@ / Sahipsiz" (ticket 25) against the fake backend's team box
@@ -13,6 +13,7 @@ test.describe.configure({ mode: "serial" });
 type Change = { sub: string; by?: string; action: string; thread_ids?: number[]; message_ids?: number[]; addresses?: string[] };
 type Log = {
   changes: Change[];
+  denied: { sub: string; method: string; path: string }[];
   sends: { sub: string; way: string; subject: string; from: string }[];
   drafts: { sub: string; base?: string; action: string; id: number; request?: { from?: string; answers?: { message_id: number } } }[];
 };
@@ -28,6 +29,7 @@ const paneHeader = (page: Page) => pane(page).locator("section > header");
 /** A list row's link: its name holds the subject (the star's "Yıldız: …" button is not it). */
 const row = (page: Page, subject: string) => page.getByRole("button", { name: new RegExp(`^(?!Yıldız: ).*${subject}`) });
 const KAGAN = "kagan.kivanc@yildizskylab.com";
+const ALI = "ali.veli@yildizskylab.com";
 
 test("YK reads Açık with its filter, why each message came and whom it was given to", async ({ page, signIn }) => {
   await signIn("yk");
@@ -66,24 +68,51 @@ test("YK opens a message for all of YK, assigns it and takes it back", async ({ 
   // Opening marks it read in the team's state, one for all of YK.
   await expect.poll(async () => (await teamChanges(page, PROFILES.yk.sub)).some((c) => c.action === "read" && c.thread_ids?.includes(201))).toBe(true);
 
-  await pane(page).getByRole("button", { name: "Ata", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Ata" });
-  await dialog.getByRole("combobox", { name: "Kişiler" }).click();
-  await page.getByRole("option", { name: KAGAN }).click();
-  await page.keyboard.press("Escape");
+  const openAta = async () => {
+    await pane(page).getByRole("button", { name: "Ata", exact: true }).click();
+    await expect(dialog).toBeVisible();
+  };
+  const pick = async (address: string) => {
+    await dialog.getByRole("combobox", { name: "Kişiler" }).click();
+    await page.getByRole("option", { name: address }).click();
+    await page.keyboard.press("Escape");
+  };
+
+  // Vazgeç forgets the choice: the window opens again from what is assigned.
+  await openAta();
+  await pick(KAGAN);
+  await dialog.getByRole("button", { name: "Vazgeç" }).click();
+  await expect(dialog).toHaveCount(0);
+  await openAta();
+  await expect(dialog.getByRole("button", { name: `${KAGAN} çıkar` })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Kaydet" })).toBeDisabled();
+
+  // Another YK member assigns it while the window is open: saving adds this one's choice and takes nothing back.
+  const other = await page.request.post(`${E2E_BACKEND_URL}/v1/team/messages/2001/assign`, {
+    headers: { Authorization: `Bearer ${accessToken("ykNoAddress")}` },
+    data: { addresses: [ALI] },
+  });
+  expect(other.status()).toBe(200);
+  await pick(KAGAN);
   await dialog.getByRole("button", { name: "Kaydet" }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(paneHeader(page).getByText(`Atanan: ${KAGAN}`)).toBeVisible();
-  const assigned = (await teamChanges(page, PROFILES.yk.sub)).filter((c) => c.action === "assign");
-  expect(assigned.at(-1)).toMatchObject({ message_ids: [2001], addresses: [KAGAN] });
+  await expect(paneHeader(page).getByText(new RegExp(`^Atanan: .*${KAGAN}`))).toBeVisible();
+  await expect(paneHeader(page).getByText(new RegExp(`^Atanan: .*${ALI}`))).toBeVisible();
+  const mine = await teamChanges(page, PROFILES.yk.sub);
+  expect(mine.filter((c) => c.action === "assign").at(-1)).toMatchObject({ message_ids: [2001], addresses: [KAGAN] });
+  expect(mine.filter((c) => c.action === "unassign")).toEqual([]);
 
-  // Taken off: every message that carries the assignee gives it back.
-  await pane(page).getByRole("button", { name: "Ata", exact: true }).click();
+  // The window opened again shows the other member's assignment too. Taken off: every message that carries the assignee gives it back.
+  await openAta();
+  await expect(dialog.getByRole("button", { name: `${ALI} çıkar` })).toBeVisible();
   await dialog.getByRole("button", { name: `${KAGAN} çıkar` }).click();
   await dialog.getByRole("button", { name: "Kaydet" }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(paneHeader(page).getByText(`Atanan: ${KAGAN}`)).toHaveCount(0);
-  expect((await teamChanges(page, PROFILES.yk.sub)).filter((c) => c.action === "unassign").at(-1)).toMatchObject({ message_ids: [2001], addresses: [KAGAN] });
+  await expect(paneHeader(page).getByText(new RegExp(`^Atanan: .*${KAGAN}`))).toHaveCount(0);
+  const unassigned = (await teamChanges(page, PROFILES.yk.sub)).filter((c) => c.action === "unassign");
+  expect(unassigned).toHaveLength(1);
+  expect(unassigned[0]).toMatchObject({ message_ids: [2001], addresses: [KAGAN] });
 });
 
 test("YK replies as info@ from the team box; the draft is the team's", async ({ page, signIn }) => {
@@ -142,7 +171,10 @@ test("a team draft is YK's together; DK reads it and the box, and changes nothin
   await expect(pane(page).getByText("Bcc ile geldi", { exact: true })).toBeVisible();
   for (const name of ["Yanıtla", "Ata", "Arşivle", "Çöpe at", "Yıldızla"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
   await expect(page.getByRole("checkbox")).toHaveCount(0);
-  // Opening marks nothing read.
+  // Opening marks nothing read, and no write is even tried: the page sends none, not one the backend refuses.
+  // A late "read" would come within a moment of the opening; the log is read after it.
+  await page.waitForTimeout(2000);
+  await expect.poll(async () => (await backendLog(page)).denied.filter((d) => d.sub === PROFILES.dk.sub)).toEqual([]);
   expect((await teamChanges(page, PROFILES.dk.sub)).length).toBe(before);
 });
 

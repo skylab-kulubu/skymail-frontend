@@ -4,10 +4,10 @@ import { can } from '@/lib/access';
 import { pageAccess } from '@/lib/access-server';
 import { loadAddresses } from '@/lib/mail-server';
 
-/** "Adresler" (ticket 25): YK's (skymail:manage); DK reads the people in Kişiler instead. */
+/** "Adresler" (ticket 25): YK changes it (skymail:manage); DK reads the whole screen, read-only (Yusuf, 2026-12-04). */
 export default async function Addresses() {
   const access = await pageAccess();
   if (!access) return null;
   if (!can(access, 'addresses')) return <NoAccessHere />;
-  return <AddressesScreen records={await loadAddresses()} />;
+  return <AddressesScreen records={await loadAddresses()} writable={can(access, 'addressWrite')} />;
 }

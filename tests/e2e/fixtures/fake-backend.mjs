@@ -14,6 +14,8 @@
 //    Adresler's to change: GET /v1/people leaves them out, so DK's Kişiler
 //    list stays the same while those tests run.
 //  - "info@ / Sahipsiz" (fake-team.mjs): /v1/team/… for YK, read-only for DK.
+//    Every write refused under /v1/team and Adresler is written down in
+//    __log's denied before its 403.
 //  - POST /realms/e2e/protocol/openid-connect/token refreshes: the client must
 //    be skymail with the e2e secret; a refresh token `refresh.<claims>` gets a
 //    new access token for those claims, `revoked` gets invalid_grant.
@@ -131,7 +133,10 @@ function addressChange(req, res, url) {
       remove: ADDRESSES.filter((a) => a.removal_requested_at && !a.removed_at && a.state !== "removed").map(({ address, state, removal_requested_at }) => ({ address, state, removal_requested_at })),
     });
   }
-  if (!yk) return json(res, 403, { code: "server.forbidden", status: 403 });
+  if (!yk) {
+    log.denied.push({ sub: who.c.sub, method: req.method, path: url.pathname });
+    return json(res, 403, { code: "server.forbidden", status: 403 });
+  }
   let raw = "";
   req.on("data", (c) => (raw += c));
   req.on("end", () => {

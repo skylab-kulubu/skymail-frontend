@@ -5,7 +5,7 @@ import { PROFILES } from "./fixtures/session";
 
 /** Every write control the shell or a mail page could draw (bilet 22: DK never gets one). */
 const WRITE_CONTROL =
-  /^(Yeni posta|Yanıtla|Tümünü yanıtla|İlet|Ata|Arşivle|Çöpe at|Yıldızla|Yıldızı kaldır|Okundu yap|Okunmadı yap|Tümünü seç|Taslak|İmza|Adresler|Ayarlar|Gönder)$|^(Seç|Yıldız): /;
+  /^(Yeni posta|Yanıtla|Tümünü yanıtla|İlet|Ata|Arşivle|Çöpe at|Yıldızla|Yıldızı kaldır|Okundu yap|Okunmadı yap|Tümünü seç|Taslak|İmza|Ayarlar|Gönder|Bırak|Kalsın|Geri ver|Geri al|Exchange'te eklendi|Atamayı geri al|İletileri devret|Exchange'ten kaldırılsın|Exchange'ten kaldırıldı)$|^(Seç|Yıldız): /;
 
 async function expectNoWriteControl(page: Page) {
   await expect(page.getByRole("button", { name: WRITE_CONTROL })).toHaveCount(0);
@@ -118,7 +118,8 @@ test("DK reads the team box and every address holder, and no write control is ev
   await expect(page.getByText("Hesabın kapatıldı")).toHaveCount(0);
   await expectNoWriteControl(page);
 
-  for (const path of ["/compose", "/addresses", "/settings", "/inbox"]) {
+  // Adresler opens read-only (Yusuf, 2026-12-04): addresses.spec.ts.
+  for (const path of ["/compose", "/settings", "/inbox"]) {
     await page.goto(path);
     await expect(page.getByRole("heading", { name: "Bu sayfayı açma yetkin yok." }), path).toBeVisible();
     await expectNoWriteControl(page);

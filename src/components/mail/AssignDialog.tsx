@@ -17,26 +17,32 @@ export type AssignDialogProps = Readonly<{
 
 /**
  * "Ata" (SPEC §8): the conversation's assignees, chosen from the active club
- * addresses. Saving gives it to the ones added and takes it back from the
- * ones taken off (src/lib/team-assign.ts).
+ * addresses. The window keeps only what the person changed (added, taken
+ * off) over the assignees as last read: when another YK member assigns
+ * meanwhile and the conversation is read again, their assignment shows and
+ * saving never takes it back. Saving gives it to the ones added and takes it
+ * back from the ones taken off (src/lib/team-assign.ts). The page draws the
+ * window only while it is open, so each opening starts from what is there.
  */
 export function AssignDialog({ open, onOpenChange, messages, addresses, onSave }: AssignDialogProps) {
   const current = assigneesOf(messages);
-  const [chosen, setChosen] = useState<string[]>(current);
+  const [added, setAdded] = useState<string[]>([]);
+  const [removed, setRemoved] = useState<string[]>([]);
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const chosen = [...current.filter((address) => !removed.includes(address)), ...added.filter((address) => !current.includes(address))];
   // An assignee whose address is no longer active stays listed, so it can be taken off.
   const items = [...new Set([...addresses, ...current])].map((address) => ({ value: address, label: address }));
   const plan = assignmentPlan(messages, chosen);
   const unchanged = plan.add === null && plan.remove.length === 0;
 
+  const choose = (next: string[]) => {
+    setAdded(next.filter((address) => !current.includes(address)));
+    setRemoved(current.filter((address) => !next.includes(address)));
+  };
+
   const change = (next: boolean) => {
-    if (saving) return;
-    if (next) {
-      setChosen(current);
-      setFailure(null);
-    }
-    onOpenChange(next);
+    if (!saving) onOpenChange(next);
   };
 
   const save = async () => {
@@ -57,7 +63,7 @@ export function AssignDialog({ open, onOpenChange, messages, addresses, onSave }
         </DialogHeader>
         <DialogBody className="flex flex-col gap-3">
           <Field label="Kişiler">
-            <MultiSelect items={items} value={chosen} onValueChange={setChosen} placeholder="Adres ara" emptyText="Etkin adres yok." aria-label="Kişiler" />
+            <MultiSelect items={items} value={chosen} onValueChange={choose} placeholder="Adres ara" emptyText="Etkin adres yok." aria-label="Kişiler" />
           </Field>
           {failure ? (
             <Notice tone="warning" role="alert">
