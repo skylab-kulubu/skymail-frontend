@@ -33,8 +33,7 @@
  * globalThis). With more than one process (replicas, or the few seconds of a
  * start-first deploy) the one Keycloak's POST reaches ends the session at
  * once; the others end it at the latest when its access token runs out, as
- * before this file. A shared store would close that gap; SkyMail runs one
- * process.
+ * before this file. A shared store (Redis, a database) would close that gap.
  */
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { sessionIdOf } from "./session-token";
