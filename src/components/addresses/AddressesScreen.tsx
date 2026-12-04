@@ -24,7 +24,7 @@ import {
   StateCard,
   type OverflowAction,
 } from '@skylab-kulubu/skylcn-ui';
-import { AtSign, CircleAlert, Download, SearchX } from 'lucide-react';
+import { AtSign, CircleAlert, Download, Plus, SearchX } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState, useTransition } from 'react';
 import { changeAddress, exchangePlan, reassignMail, revokeReassignment } from '@/lib/address-actions';
@@ -44,6 +44,7 @@ import {
   type AddressOutcome,
   type AddressRecord,
 } from '@/lib/address-admin';
+import { GiveAddressDialog } from './GiveAddressDialog';
 
 export type AddressesScreenProps = Readonly<{
   /** GET /v1/addresses, by address; null when it could not be read. */
@@ -69,7 +70,8 @@ type Pending = { action: AddressAction; record: AddressRecord };
  * "Adresler" (ticket 25; SPEC §5): every club address, with the strip of
  * counts, filters and each row's next step: the alias added in Exchange,
  * the address released or kept when its owner left YK, given back, asked
- * off Exchange, and a leaver's mail given to a successor. YK changes it;
+ * off Exchange, and a leaver's mail given to a successor; "Adres ver"
+ * gives any Member a new one (GiveAddressDialog). YK changes it;
  * DK reads the whole screen with no write control (Yusuf, 2026-12-04).
  */
 export function AddressesScreen({ records, writable }: AddressesScreenProps) {
@@ -83,6 +85,8 @@ export function AddressesScreen({ records, writable }: AddressesScreenProps) {
   const [reassigning, setReassigning] = useState<AddressRecord | null>(null);
   const [reassigned, setReassigned] = useState<{ id: number; text: string } | null>(null);
   const [downloading, setDownloading] = useState(false);
+  const [giving, setGiving] = useState(false);
+  const [given, setGiven] = useState<string | null>(null);
 
   const all = useMemo(() => records ?? [], [records]);
   const summary = addressSummary(all);
@@ -105,6 +109,7 @@ export function AddressesScreen({ records, writable }: AddressesScreenProps) {
 
   const choose = (action: AddressAction, record: AddressRecord) => {
     setReassigned(null);
+    setGiven(null);
     if (action === 'reassign') setReassigning(record);
     else if (CONFIRM[action]) setConfirming({ action, record });
     else void run({ action, record });
@@ -132,6 +137,17 @@ export function AddressesScreen({ records, writable }: AddressesScreenProps) {
     if (!outcome.ok) fail(outcome);
   };
 
+  const give = () => {
+    setReassigned(null);
+    setGiven(null);
+    setGiving(true);
+  };
+  const giveButton = writable ? (
+    <Button size="sm" variant="primary" onClick={give}>
+      <Plus aria-hidden /> Adres ver
+    </Button>
+  ) : null;
+
   const pills = ADDRESS_FILTERS.map(({ value, label }) => ({
     value,
     label,
@@ -143,9 +159,13 @@ export function AddressesScreen({ records, writable }: AddressesScreenProps) {
       <PageHeader
         title="Adresler"
         actions={
-          <Button size="sm" variant="outline" onClick={() => void download()} disabled={downloading}>
-            <Download aria-hidden /> Exchange planını indir
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* On a phone the icon alone, so the title keeps its room beside Adres ver. */}
+            <Button size="sm" variant="outline" onClick={() => void download()} disabled={downloading} aria-label="Exchange planını indir">
+              <Download aria-hidden /> <span className="hidden sm:inline">Exchange planını indir</span>
+            </Button>
+            {giveButton}
+          </div>
         }
         meta={
           records ? (
@@ -174,6 +194,11 @@ export function AddressesScreen({ records, writable }: AddressesScreenProps) {
           {failure}
         </Notice>
       ) : null}
+      {given ? (
+        <Notice tone="success" role="status">
+          {given}
+        </Notice>
+      ) : null}
       {reassigned ? (
         <Notice tone="success" role="status">
           <span className="flex flex-wrap items-center gap-2">
@@ -187,7 +212,9 @@ export function AddressesScreen({ records, writable }: AddressesScreenProps) {
       {records === null ? (
         <StateCard icon={CircleAlert} tone="warning" level={2} title="Adresler okunamadı." description="Biraz sonra yeniden dene." className="py-16" />
       ) : shown.length === 0 ? (
-        <StateCard icon={all.length === 0 ? AtSign : SearchX} level={2} title={all.length === 0 ? 'Henüz adres yok' : 'Eşleşen adres yok'} className="py-16" />
+        <StateCard icon={all.length === 0 ? AtSign : SearchX} level={2} title={all.length === 0 ? 'Henüz adres yok' : 'Eşleşen adres yok'} className="py-16">
+          {all.length === 0 && giveButton ? <div className="flex justify-center">{giveButton}</div> : null}
+        </StateCard>
       ) : (
         <ul aria-label="Adresler" className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
           {shown.map((record) => (
@@ -214,6 +241,16 @@ export function AddressesScreen({ records, writable }: AddressesScreenProps) {
             if (outcome && !outcome.ok) throw new Error(addressFailureText(outcome));
           }}
           failureMessage={(error) => (error instanceof Error ? error.message : 'İşlem tamamlanamadı.')}
+        />
+      ) : null}
+      {giving ? (
+        <GiveAddressDialog
+          onOpenChange={(open) => !open && setGiving(false)}
+          onDone={(text) => {
+            setGiving(false);
+            setGiven(text);
+            refresh();
+          }}
         />
       ) : null}
       {reassigning ? (

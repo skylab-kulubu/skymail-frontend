@@ -257,6 +257,8 @@ const CODE_TEXT: Readonly<Record<string, string>> = {
   'address.owner_has_address': 'Kişinin zaten bir adresi var.',
   'address.no_release_question': 'Soru artık açık değil.',
   'address.reserved': 'Bu adres ayrılmış; kimseye verilmez.',
+  'address.invalid': 'Adres biçimi geçersiz.',
+  'address.bad_request': 'Adres ya da kişi geçersiz.',
   'mail.person_still_active': 'Kişinin adresi hâlâ etkin; önce bırak.',
   'mail.person_not_found': 'Kişinin adresi yok.',
   'mail.assignee_not_active': 'Seçilen adres etkin değil.',
@@ -268,6 +270,13 @@ export function addressFailureText(outcome: Extract<AddressOutcome, { ok: false 
   if (outcome.code === 'address.not_a_member') {
     const reason = typeof outcome.params?.reason === 'string' ? REASON_TEXT[outcome.params.reason] : undefined;
     return reason ?? 'Kişi üye değil.';
+  }
+  if (outcome.code === 'address.quarantined') {
+    const until = dayText(typeof outcome.params?.quarantine_until === 'string' ? outcome.params.quarantine_until : undefined);
+    if (until) return `Adres karantinada (bitiş: ${until}); başkasına verilemez.`;
+  }
+  if (outcome.code === 'address.owner_has_address' && typeof outcome.params?.address === 'string') {
+    return `Kişinin zaten bir adresi var: ${outcome.params.address}.`;
   }
   if (outcome.code && Object.hasOwn(CODE_TEXT, outcome.code)) return CODE_TEXT[outcome.code];
   if (outcome.status === 401) return 'Oturumun sona erdi. Sayfayı yenile.';

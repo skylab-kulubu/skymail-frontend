@@ -9,7 +9,9 @@
 //  - GET /v1/addresses?state=… lists the club addresses to YK and DK; YK
 //    changes them ("Adresler", fake-addresses below): confirm-exchange,
 //    DELETE (pending), release, release-question, request-removal,
-//    confirm-removed, POST /v1/addresses (given back), exchange-plan, and
+//    confirm-removed, POST /v1/addresses (given back, or a new one given:
+//    "Adres ver", with GET /v1/members and POST /v1/addresses/suggestions),
+//    exchange-plan, and
 //    POST /v1/team/reassign and …/{id}/revoke. The rows marked `e2eOnly` are
 //    Adresler's to change: GET /v1/people leaves them out, so DK's Kişiler
 //    list stays the same while those tests run.
@@ -57,6 +59,19 @@ const ADDRESSES = [
   { e2eOnly: true, address: "ayrilan.uye@yildizskylab.com", owner_sub: "3f4a5b6c-7d8e-4f9a-0b1c-2d3e4f5a6b7c", state: "released", released_at: "2026-12-01T10:00:00Z", quarantine_until: "2027-12-01T10:00:00Z" },
   { e2eOnly: true, address: "eski.sayman@yildizskylab.com", owner_sub: "00000000-0000-4000-8000-000000000000", state: "available", released_at: "2025-11-01T10:00:00Z", removal_requested_at: "2026-12-02T10:00:00Z", removal_requested_by: "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12" },
 ];
+// The Members core finds by name for "Adres ver" (GET /v1/members); none is
+// in session.ts PROFILES but Ayşe, whose address the window then names.
+const MEMBERS = [
+  { sub: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", given_name: "Gülşen", family_name: "Öztürk", in_yk: false, school_email: "g***@std.yildiz.edu.tr" },
+  { sub: "8b7c6d5e-4f3a-4b2c-9d1e-0f9a8b7c6d5e", given_name: "Gülay", family_name: "Şahin", in_yk: true, school_email: null },
+  { sub: "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12", given_name: "Ayşe", family_name: "Yılmaz", in_yk: true, school_email: "a***@std.yildiz.edu.tr" },
+];
+const TR = { ç: "c", ğ: "g", ı: "i", ö: "o", ş: "s", ü: "u" };
+/** A name's words as skymail-backend folds them (Turkish letters to ASCII). */
+const fold = (text) => text.toLocaleLowerCase("tr-TR").replace(/[çğıöşü]/g, (c) => TR[c]).normalize("NFD").replace(/\p{Mn}/gu, "").split(/[^a-z0-9]+/).filter(Boolean);
+const RESERVED = ["info", "admin", "postmaster", "yk", "dk", "mail", "bildirim", "kvkk"];
+const CLUB = /^[a-z0-9]+([.-][a-z0-9]+)*@yildizskylab\.com$/;
+
 /** A row as the backend shows it: without the fake's own marks. */
 const shown = ({ e2eOnly, ...row }) => row;
 const b64 = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -115,6 +130,8 @@ function addresses(req, res, url) {
   if (!who.roles.includes("skymail:manage") && !who.roles.includes("skymail:read")) {
     return json(res, 403, { code: "server.forbidden", status: 403 });
   }
+  // session.ts ykFirst: a SkyMail that has given no address yet.
+  if (who.c.sub === "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a") return json(res, 200, []);
   const states = url.searchParams.get("state")?.split(",");
   json(res, 200, ADDRESSES.filter((a) => !states || states.includes(a.state)).map(shown));
 }
@@ -156,9 +173,37 @@ function addressChange(req, res, url) {
     }
     const revoke = /^\/v1\/team\/reassign\/(\d+)\/revoke$/.exec(url.pathname);
     if (revoke && req.method === "POST") return done(null, `revoke ${revoke[1]}`);
+    if (url.pathname === "/v1/addresses/suggestions" && req.method === "POST") {
+      const given = fold(body.given_name ?? "");
+      const family = fold(body.family_name ?? "");
+      const locals = given.length && family.length ? [[...given, ...family].join("."), `${given[0]}.${family.at(-1)}`] : [];
+      const suggestions = [...new Set(locals)].map((local) => {
+        const address = `${local}@yildizskylab.com`;
+        const row = ADDRESSES.find((a) => a.address === address);
+        if (!row || row.state === "removed" || ((row.state === "released" || row.state === "available") && row.owner_sub === body.owner_sub)) return { address, available: true };
+        if (row.state === "released") return { address, available: false, reason: "address.quarantined", quarantine_until: row.quarantine_until };
+        return { address, available: false, reason: "address.taken" };
+      });
+      return json(res, 200, { suggestions });
+    }
     if (url.pathname === "/v1/addresses" && req.method === "POST") {
       const row = ADDRESSES.find((a) => a.address === body.address);
-      if (!row || row.state === "pending" || row.state === "active") return problem(409, "address.taken");
+      if (!row) {
+        // A new address: pending until the alias is in Exchange (Adres ver).
+        const local = String(body.address ?? "").split("@")[0];
+        if (!CLUB.test(body.address ?? "")) return problem(400, "address.invalid");
+        if (RESERVED.includes(local)) return problem(400, "address.reserved");
+        if (ADDRESSES.some((a) => a.owner_sub === body.owner_sub && (a.state === "active" || a.state === "pending"))) {
+          return problem(409, "address.owner_has_address", { address: ADDRESSES.find((a) => a.owner_sub === body.owner_sub && (a.state === "active" || a.state === "pending")).address });
+        }
+        const member = MEMBERS.find((m) => m.sub === body.owner_sub);
+        if (!member) return problem(422, "address.not_a_member", { reason: "not_a_member" });
+        const created = { e2eOnly: true, address: body.address, owner_sub: body.owner_sub, state: "pending", assigned_at: new Date().toISOString(), in_yk: member.in_yk };
+        ADDRESSES.push(created);
+        log.changes.push({ sub: "addresses", by: who.c.sub, action: "give", address: created.address, owner_sub: created.owner_sub });
+        return json(res, 201, shown(created));
+      }
+      if (row.state === "pending" || row.state === "active") return problem(409, "address.taken");
       if (ADDRESSES.some((a) => a.owner_sub === body.owner_sub && (a.state === "active" || a.state === "pending"))) return problem(409, "address.owner_has_address");
       if (row.state === "released" && row.owner_sub !== body.owner_sub) return problem(409, "address.quarantined");
       Object.assign(row, { owner_sub: body.owner_sub, state: row.state === "removed" ? "pending" : "active", released_at: undefined, quarantine_until: undefined });
@@ -198,6 +243,31 @@ function addressChange(req, res, url) {
     }
     res.writeHead(404).end();
   });
+}
+
+/** "Adres ver"'s search (YK): every word of q starts a word of the name. */
+function members(req, res, url) {
+  const who = caller(req, res);
+  if (!who) return;
+  if (!who.roles.includes("skymail:manage")) {
+    log.denied.push({ sub: who.c.sub, method: req.method, path: url.pathname });
+    return json(res, 403, { code: "server.forbidden", status: 403 });
+  }
+  const words = fold(url.searchParams.get("q") ?? "");
+  if (!words.some((w) => w.length >= 2)) return json(res, 400, { code: "members.bad_query", status: 400 });
+  log.searches.push(url.searchParams.get("q"));
+  const found = MEMBERS.filter((m) => {
+    const name = fold(`${m.given_name} ${m.family_name}`);
+    return words.every((w) => name.some((n) => n.startsWith(w)));
+  });
+  json(
+    res,
+    200,
+    found.map((m) => {
+      const held = ADDRESSES.find((a) => a.owner_sub === m.sub && (a.state === "active" || a.state === "pending"));
+      return { ...m, name: `${m.given_name} ${m.family_name}`, address: held?.address ?? null, address_state: held?.state ?? null };
+    }),
+  );
 }
 
 /** /v1/me/… for the holder of an active address; /v1/people/… for DK. */
@@ -277,6 +347,7 @@ createServer((req, res) => {
   if (req.method === "GET" && req.url === "/v1/me") return me(req, res);
   if (req.method === "GET" && req.url === "/v1/me/address") return myAddress(req, res);
   if (req.method === "GET" && url.pathname === "/v1/addresses") return addresses(req, res, url);
+  if (req.method === "GET" && url.pathname === "/v1/members") return members(req, res, url);
   if (url.pathname.startsWith("/v1/addresses") || url.pathname.startsWith("/v1/team/reassign")) return addressChange(req, res, url);
   if (req.method === "POST" && req.url === "/realms/e2e/protocol/openid-connect/token") return token(req, res);
   if (req.method === "POST" && req.url === "/realms/e2e/protocol/openid-connect/logout") return logout(req, res);
