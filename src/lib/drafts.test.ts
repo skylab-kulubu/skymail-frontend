@@ -13,8 +13,9 @@ import {
   hasContent,
   newDraftRequest,
   savedFieldsOf,
-  textAsHtml,
+  textWritten,
 } from './drafts';
+import { textAsHtml } from '@/components/mail/compose';
 
 const DETAIL = {
   id: 12,
@@ -26,12 +27,13 @@ const DETAIL = {
   subject: 'RE: Sponsorluk',
   kind: 'reply',
   original_id: 1002,
+  quote: 'reply',
   attachment_count: 1,
   size_bytes: 4000,
   created_at: '2026-12-04T08:00:00Z',
   updated_at: '2026-12-04T08:05:00Z',
   updated_by: '11111111-1111-4111-8111-111111111111',
-  body: { content_type: 'html', content: '<p>Merhaba</p><hr><div><b>Kimden:</b> Ece</div>' },
+  body: { content_type: 'html', content: '<p>Merhaba</p>' },
   attachments: [{ id: 'AAMk-1', name: 'rapor‮fdp.exe', content_type: 'application/pdf', size: 3000 }],
 };
 
@@ -44,6 +46,9 @@ describe('a draft as the window reads it', () => {
     assert.deepEqual(draft.to, [{ name: 'Ece Ak', address: 'ece@ornek.com' }]);
     assert.deepEqual(draft.bcc, [{ address: 'mert@ornek.com' }]);
     assert.equal(draft.kind, 'reply');
+    // The quote is the send's, never the draft's: what it answers is named.
+    assert.equal(draft.quote, 'reply');
+    assert.equal(draft.originalId, '1002');
     assert.equal(draft.bodyHtml, DETAIL.body.content);
     // A name that could read as another type loses its format characters.
     assert.deepEqual(draft.attachments, [{ id: 'AAMk-1', name: 'raporfdp.exe', contentType: 'application/pdf', size: 3000 }]);
@@ -55,13 +60,17 @@ describe('a draft as the window reads it', () => {
     assert.equal(draftFrom({ ...DETAIL, revision: 0 }), null);
     assert.equal(draftFrom({ ...DETAIL, body: { content_type: 'text', content: 'a <b>\n\nb' } })?.bodyHtml, '<div>a &lt;b&gt;</div><div><br></div><div>b</div>');
     assert.equal(textAsHtml(''), '<div><br></div>');
+    // A draft made before quotes went to the send, or a new message: nothing quoted.
+    assert.equal(draftFrom({ ...DETAIL, quote: undefined })?.quote, 'none');
+    assert.equal(draftFrom({ ...DETAIL, quote: 'all' })?.quote, 'none');
   });
 
   it('passes the browser only the fields it reads', () => {
     const wire = draftWire(DETAIL);
     assert.ok(wire);
     assert.equal('updated_by' in wire, false);
-    assert.equal('original_id' in wire, false);
+    assert.equal(wire.original_id, 1002);
+    assert.equal(wire.quote, 'reply');
     assert.deepEqual(draftFrom(wire), draftFrom(DETAIL));
     assert.equal(draftWire({ code: 'mail.draft_not_found' }), null);
   });
@@ -73,6 +82,7 @@ describe('a draft as the window reads it', () => {
     assert.equal(row.draft, true);
     assert.equal(row.id, '12');
     assert.equal(row.preview, 'Yanıt');
+    assert.equal(draftSummary({ ...page!.items[0], lastSendId: '6f0e5c9a-1b2c-4d3e-8f90-a1b2c3d4e5f6' }).preview, 'Gönderilemedi');
     assert.equal(row.hasAttachments, true);
     assert.equal(row.date, DETAIL.updated_at);
   });
@@ -135,6 +145,11 @@ describe('saving a draft', () => {
     const saved = savedFieldsOf(draftFrom(DETAIL)!);
     assert.equal(saved.bodyHtml, DETAIL.body.content);
     assert.deepEqual(draftSaveRequest(saved, saved, 3), null);
+  });
+
+  it("tells a reply's written text from its given recipients", () => {
+    assert.equal(textWritten({ bodyHtml: '<div><br></div><div data-signature="">--<br>Ali</div>' }), false);
+    assert.equal(textWritten({ bodyHtml: '<div>Olur.</div><div data-signature="">--<br>Ali</div>' }), true);
   });
 
   it('does not keep an empty window: the signature alone is not a text', () => {

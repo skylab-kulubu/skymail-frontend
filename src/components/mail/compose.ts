@@ -60,8 +60,8 @@ export function asRecipient(address: MailAddress): ComposerRecipient {
 }
 
 const SIGNATURE_TAGS: ReadonlySet<string> = new Set(['b', 'strong', 'i', 'em', 'u', 'a', 'br', 'p', 'div', 'span']);
-/** What the editor takes in its starting text: the signature's tags, quotes (a reply's starts with a rule) and lists. */
-const BODY_TAGS: ReadonlySet<string> = new Set([...SIGNATURE_TAGS, 'blockquote', 'ul', 'ol', 'li', 'hr']);
+/** What the editor takes in its starting text: the signature's tags, quotes and lists. */
+const BODY_TAGS: ReadonlySet<string> = new Set([...SIGNATURE_TAGS, 'blockquote', 'ul', 'ol', 'li']);
 const SAFE_HREF = /^(?:https?:|mailto:)/i;
 /** Elements whose content is not text a reader should see. */
 const DROPPED_WITH_CONTENT = /<(script|style|template|noscript|iframe|object|svg|math|title|head)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
@@ -93,7 +93,7 @@ export function sanitizeLimitedHtml(html: string, tags: ReadonlySet<string>): st
     const name = rawName.toLowerCase();
     if (!tags.has(name)) continue;
     if (closing) {
-      if (name !== 'br' && name !== 'hr') out.push(`</${name}>`);
+      if (name !== 'br') out.push(`</${name}>`);
       continue;
     }
     if (name === 'a') {
@@ -123,6 +123,14 @@ export function sanitizeSignature(html: string): string {
  */
 export function sanitizeEditorHtml(html: string): string {
   return sanitizeLimitedHtml(html, BODY_TAGS);
+}
+
+/** A text body as the editor holds it: one line per line. */
+export function textAsHtml(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .map((line) => `<div>${line ? line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') : '<br>'}</div>`)
+    .join('');
 }
 
 /** The signature block the editor holds under the text; the window swaps it when Kimden changes. */

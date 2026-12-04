@@ -87,7 +87,7 @@ export type BackendCounts = Partial<Record<'inbox' | 'starred' | 'sent' | 'draft
 export const MAIL_FILE_PREFIX = '/api/mail';
 
 const SUB = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
-const VIEW_BASE = `/v1/(?:me|people/${SUB})/messages/[1-9][0-9]{0,17}`;
+const VIEW_BASE = `/v1/(?:me|team|people/${SUB})/messages/[1-9][0-9]{0,17}`;
 
 /**
  * The backend paths the file route passes on, and nothing else: a message's

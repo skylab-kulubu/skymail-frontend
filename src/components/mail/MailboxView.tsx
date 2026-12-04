@@ -178,6 +178,8 @@ export function MailboxView({ label, view, path, query, list, conversation, conv
       stale.current = false;
       startTransition(() => router.refresh());
     }
+    // Back where the reply was asked for: the conversation's title.
+    window.requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-reading-pane-title]')?.focus());
   };
   const answer = (mode: AnswerMode) => {
     const last = conversation?.messages.at(-1);

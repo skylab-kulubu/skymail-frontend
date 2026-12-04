@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { draftProblems, draftProblemText, MAX_MESSAGE_BYTES, sanitizeEditorHtml, sanitizeSignature, signatureBlock, type ComposerDraft } from './compose';
+import { draftProblems, draftProblemText, MAX_MESSAGE_BYTES, sanitizeEditorHtml, sanitizeSignature, signatureBlock, textAsHtml, type ComposerDraft } from './compose';
 
 const draft = (patch: Partial<ComposerDraft> = {}): ComposerDraft => ({
   from: 'ayse.yilmaz@yildizskylab.com',
@@ -72,5 +72,11 @@ describe('the starting text of the writing window', () => {
     assert.equal(sanitizeEditorHtml('<form action="https://x"><input value="y"></form>f'), 'f');
     assert.equal(sanitizeEditorHtml('<a href=" JaVaScRiPt:alert(1)">g</a>'), '<a>g</a>');
     assert.equal(sanitizeEditorHtml('<!-- <img src=x onerror=alert(1)> -->h'), '&lt;!--  --&gt;h');
+  });
+
+  it('holds no rule or quote of the original: a reply\'s quote is the send\'s, shown apart (pasted HTML goes through the same list)', () => {
+    assert.equal(sanitizeEditorHtml('<p>a</p><hr><div>b</div>'), '<p>a</p><div>b</div>');
+    assert.equal(sanitizeEditorHtml('<meta charset="utf-8"><span style="color:red">kopya</span><table><tr><td>hücre</td></tr></table>'), '<span>kopya</span>hücre');
+    assert.equal(textAsHtml('a <b>\n'), '<div>a &lt;b&gt;</div><div><br></div>');
   });
 });

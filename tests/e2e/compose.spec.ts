@@ -151,7 +151,10 @@ test("a draft changed in another window is said so; its last text opens on reque
   await expect.poll(async () => (await backendLog(page)).drafts.filter((c) => c.id === id && c.action === "save").length, { timeout: 15_000 }).toBe(1);
 
   await other.getByRole("textbox", { name: "Konu" }).fill(`${subject} B`);
-  await expect(other.locator("section footer").getByRole("alert")).toContainText("Taslak başka bir pencerede değişti.", { timeout: 15_000 });
+  await expect(other.locator("section footer").getByRole("alert").first()).toContainText("Taslak başka bir pencerede değişti.", { timeout: 15_000 });
+  // Sending says what is in the way instead of doing nothing.
+  await other.getByRole("button", { name: "Gönder", exact: true }).click();
+  await expect(other.locator("section footer")).toContainText("önce son hâlini aç ya da kendi metnini kaydet");
   await other.getByRole("button", { name: "Son hâlini aç" }).click();
   await expect(other.getByRole("textbox", { name: "Konu" })).toHaveValue(`${subject} A`);
 });
@@ -196,8 +199,25 @@ test("YK writes from their own address until info@ sending is there; without one
   await expect(page.getByRole("combobox", { name: "Kimden" })).toHaveCount(0);
   await expect(page.getByText("ayse.yilmaz@yildizskylab.com", { exact: true })).toBeVisible();
   await expect(page.getByText("info@yildizskylab.com")).toHaveCount(0);
-  // Nothing written yet: no draft to delete.
+  // Nothing written yet: no draft to delete, and Kapat leaves at once.
   await expect(page.getByRole("button", { name: "Taslağı sil" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Kapat" }).click();
+  await expect(page).toHaveURL(/\/inbox$/);
+});
+
+test("a file taken off a draft goes by its id as Graph writes it (= and + in it)", async ({ page, signIn }) => {
+  await signIn("member");
+  const subject = "Ek kaldırma";
+  await write(page, { to: "ece@ornek-sirket.com", subject, text: "Deneme" });
+  await page.locator('input[type="file"]').setInputFiles({ name: "taslak.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") });
+  const id = await draftOf(page, subject);
+  await expect.poll(async () => (await backendLog(page)).drafts.filter((c) => c.id === id && c.action === "attach").length).toBe(1);
+  const attachments = page.getByRole("list", { name: "Ekler" });
+  await expect(attachments.getByRole("button", { name: "Kaldır: taslak.pdf" })).toBeEnabled();
+  await attachments.getByRole("button", { name: "Kaldır: taslak.pdf" }).click();
+  await expect(page.getByRole("list", { name: "Ekler" })).toHaveCount(0);
+  await expect.poll(async () => (await backendLog(page)).drafts.filter((c) => c.id === id && c.action === "detach").length).toBe(1);
+  await expect(page.getByText("Kaldırılamadı.")).toHaveCount(0);
 });
 
 test("YK without an address has no Yeni posta until info@ sending is there", async ({ page, signIn }) => {
@@ -222,6 +242,13 @@ test("the limits and Exchange's refusal are said in Turkish; a changed message g
   await sendButton(page).click();
   await expect(problem(page)).toHaveText("Adresin Exchange'te henüz yok.");
   await expect(page.getByRole("button", { name: /^Yeniden dene/ })).toHaveCount(0);
+
+  // The refused draft stays, and says its last send failed.
+  await page.goto("/drafts");
+  const failed = page.getByRole("list", { name: "İletiler" }).filter({ visible: true }).locator('[data-slot="message-row"]').filter({ hasText: "e2e: exchange" });
+  await expect(failed).toContainText("Gönderilemedi");
+  await failed.getByRole("button").click();
+  await expect(page.getByText("Bu taslağın son gönderimi başarısız oldu; yeniden gönderebilirsin.")).toBeVisible();
 
   const keys = [...(await sendsOf(page, "e2e: sınır")), ...(await sendsOf(page, "e2e: kutu sınırı")), ...(await sendsOf(page, "e2e: exchange"))].map((send) => send.key);
   expect(keys).toHaveLength(3);

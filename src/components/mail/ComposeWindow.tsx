@@ -4,7 +4,8 @@ import { AppShellFill, Button, buttonVariants, cn, Notice, StateCard, type SaveS
 import { CircleCheck, CircleHelp, FileX, Send, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { newKey, request, type Answer } from '@/lib/compose-client';
+import { MAIL_FILE_PREFIX } from '@/lib/api/mail';
+import { keepalive, newKey, request, type Answer } from '@/lib/compose-client';
 import {
   ANSWER_TITLE,
   composeDefaultsFrom,
@@ -14,7 +15,9 @@ import {
   draftProblemText,
   draftSaveRequest,
   hasContent,
+  MAILBOX_BASE,
   newDraftRequest,
+  textWritten,
   savedFieldsOf,
   type AnswerMode,
   type Draft,
@@ -37,8 +40,9 @@ import {
   type SendProblem,
   type SendRecord,
 } from '@/lib/send';
-import { asRecipient, MAX_MESSAGE_BYTES, signatureBlock, type ComposerDraft } from './compose';
+import { asRecipient, MAX_MESSAGE_BYTES, type ComposerDraft } from './compose';
 import { Composer, type ComposerAttachment, type ComposerProps } from './Composer';
+import { QuotedMessage } from './QuotedMessage';
 import type { MailAddress, MailBox } from './types';
 
 /** How the window starts: a new message, a reply or a forward of a message, or a draft the page opened. */
@@ -75,6 +79,8 @@ type Item = Readonly<{
   error?: string;
   file?: File;
   serverId?: string;
+  /** A forward's file of the original, carried until the draft is made (original_attachments). */
+  carriedId?: string;
 }>;
 
 /** What the window says under the text after a send that did not go through. */
@@ -95,6 +101,15 @@ const serverItem = (attachment: DraftAttachment): Item => ({
   serverId: attachment.id,
 });
 
+const carriedItem = (attachment: DraftAttachment): Item => ({
+  id: `ilet-${attachment.id}`,
+  name: attachment.name,
+  size: attachment.size,
+  contentType: attachment.contentType,
+  status: 'ready',
+  carriedId: attachment.id,
+});
+
 const recipients = (list: readonly MailAddress[]) => list.map(asRecipient);
 
 /** The Composer's starting point for a draft read back. */
@@ -108,8 +123,9 @@ const waitOf = (answer: Answer) => Math.max(1, Number(answer.retryAfter) || 2);
  * The writing window with what lies behind it (ticket 24): a new message, a
  * reply, a reply to all or a forward, or a draft resumed. The text is kept as
  * a draft (SPEC §7.3): made at the first change, saved every five seconds
- * with the revision it changes, its files put on it as they are picked; a
- * reply's draft is made at once, with the quote the backend writes. Sending
+ * with the revision it changes, its files put on it as they are picked. A
+ * reply starts from the backend's defaults; what it answers is shown folded
+ * under the text and quoted by the backend when it is sent. Sending
  * sends the draft, with an Idempotency-Key, then polls the send's record for
  * the reader's check of the address it went from. A try that may have gone
  * is never repeated by itself; a changed message always gets a new key.
@@ -132,6 +148,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
   const [conflict, setConflict] = useState<{ revision: number } | null>(null);
   const [noDrafts, setNoDrafts] = useState<string | null>(null);
   const [hasDraft, setHasDraft] = useState(start.kind === 'draft');
+  const [lastSendFailed, setLastSendFailed] = useState(false);
   const [sending, setSending] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [record, setRecord] = useState<SendRecord | null>(null);
@@ -144,8 +161,8 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
   const latest = useRef<ComposerDraft | null>(null);
   const filesRef = useRef<Item[]>(files);
   const draftsOff = useRef(false);
-  const answerLocal = useRef<{ messageId: string; mode: AnswerMode } | null>(null);
-  const createdHere = useRef(false);
+  const answering = start.kind === 'answer' ? { messageId: start.messageId, mode: start.mode } : null;
+  const conflictRef = useRef(false);
   const touched = useRef(false);
   const blocked = useRef(false);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -168,36 +185,12 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     return next;
   };
 
-  // A reply's or a forward's draft is made at once: the backend writes its recipients, subject and quote.
+  // A reply or a forward starts from the backend's defaults (Kimden, recipients, subject, a forward's
+  // files); its draft is made at the first word written, and its signature follows that Kimden.
   useEffect(() => {
     if (start.kind !== 'answer') return;
     let cancelled = false;
-    const from = start.from ?? fromOptions[0].address;
-    const body = { content_type: 'html' as const, content: `<div><br></div>${signatureBlock(signatures[from])}` };
-    void enqueue(async () => {
-      const made = await request('POST', paths.drafts, { json: { ...(start.from ? { from: start.from } : {}), body, answers: { message_id: Number(start.messageId), mode: start.mode } } satisfies DraftRequest });
-      const created = made.status === 201 ? draftFrom(made.body) : null;
-      if (cancelled) {
-        // The window closed while it was being made: nothing was written in it.
-        if (created) void request('DELETE', paths.remove(created.id, created.revision));
-        return;
-      }
-      if (created) {
-        draft.current = { id: created.id, revision: created.revision };
-        saved.current = savedFieldsOf(created);
-        createdHere.current = true;
-        setHasDraft(true);
-        setInitial(initialOf(created));
-        setFiles((created.attachments ?? []).map(serverItem));
-        setPhase('open');
-        return;
-      }
-      // No draft: the reply is written here and sent straight away, the backend adding the quote.
-      const problem = sendProblemFrom(made.status, made.body);
-      if (problem.code === 'mail.not_found' || problem.code === 'mail.original_gone' || made.status === 401) {
-        setOpenFailure(draftProblemText(problem.code, made.status));
-        return;
-      }
+    void (async () => {
       const defaults = await request('GET', paths.composeDefaults(start.messageId, start.mode));
       const shown = defaults.status === 200 ? composeDefaultsFrom(defaults.body) : null;
       if (cancelled) return;
@@ -205,18 +198,48 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
         setOpenFailure(draftProblemText(sendProblemFrom(defaults.status, defaults.body).code, defaults.status));
         return;
       }
-      draftsOff.current = true;
-      answerLocal.current = { messageId: start.messageId, mode: start.mode };
-      setNoDrafts(problem.code === 'mail.too_many_drafts' ? draftProblemText(problem.code, made.status) : 'Taslak kaydedilmiyor.');
-      setInitial({ from: shown.from, to: recipients(shown.to), cc: recipients(shown.cc), subject: shown.subject });
+      setInitial({ from: start.from ?? shown.from, to: recipients(shown.to), cc: recipients(shown.cc), subject: shown.subject });
+      setFiles(shown.attachments.map(carriedItem));
       setPhase('open');
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Read once, when the window opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // A draft whose last send failed says so (its send's record; last_send_id is a failed one's).
+  useEffect(() => {
+    const sendId = start.kind === 'draft' ? start.draft.lastSendId : undefined;
+    if (!sendId) return;
+    let cancelled = false;
+    void request('GET', paths.sendRecord(sendId)).then((answer) => {
+      const last = answer.status === 200 ? sendRecordFrom(answer.body) : null;
+      if (!cancelled && last?.state === 'failed') setLastSendFailed(true);
     });
     return () => {
       cancelled = true;
     };
-    // Made once, when the window opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Leaving the page (closing the tab, going elsewhere): what is not saved yet goes in a request that outlives the page.
+  useEffect(() => {
+    const hide = () => {
+      if (record || !touched.current || draftsOff.current || blocked.current || !latest.current) return;
+      const fields = draftFieldsOf(latest.current);
+      if (draft.current) {
+        const change = saved.current ? draftSaveRequest(saved.current, fields, draft.current.revision) : null;
+        if (change) keepalive('PATCH', paths.draft(draft.current.id), change);
+      } else if (hasContent(fields)) {
+        keepalive('POST', paths.drafts, newRequest(fields));
+      }
+    };
+    window.addEventListener('pagehide', hide);
+    return () => window.removeEventListener('pagehide', hide);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [record]);
 
   // Leaving with a change not saved yet asks first.
   useEffect(() => {
@@ -287,6 +310,16 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recordId]);
 
+  /** A new draft: what the window says; a reply's or a forward's names what it answers and the files it carries. */
+  const newRequest = (fields: DraftFields): DraftRequest => {
+    if (!answering) return newDraftRequest(fields);
+    const carried = filesRef.current.filter((item) => item.carriedId).map((item) => item.carriedId!);
+    return {
+      ...newDraftRequest(fields),
+      answers: { message_id: Number(answering.messageId), mode: answering.mode, ...(answering.mode === 'forward' ? { original_attachments: carried } : {}) },
+    };
+  };
+
   /** Saves the text in a few seconds, unless a save is already waiting. */
   const scheduleSave = (delay = SAVE_EVERY_MS) => {
     if (draftsOff.current || blocked.current || timer.current || closed.current) return;
@@ -306,6 +339,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     const problem = sendProblemFrom(answer.status, answer.body);
     if (problem.code === 'mail.draft_changed') {
       blocked.current = true;
+      conflictRef.current = true;
       stopTimer();
       setConflict({ revision: typeof problem.params.revision === 'number' ? problem.params.revision : (draft.current?.revision ?? 1) });
       setSaveState('idle');
@@ -332,12 +366,14 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     if (!draft.current) {
       if (!make && !hasContent(fields)) return false;
       setSaveState('saving');
-      answer = await request('POST', paths.drafts, { json: newDraftRequest(fields) });
+      answer = await request('POST', paths.drafts, { json: newRequest(fields) });
       const made = answer.status === 201 ? draftFrom(answer.body) : null;
       if (made) {
         draft.current = { id: made.id, revision: made.revision };
         saved.current = fields;
         setHasDraft(true);
+        // A forward's carried files are the draft's now.
+        if (made.attachments) setFiles((current) => [...made.attachments!.map(serverItem), ...current.filter((item) => !item.serverId && !item.carriedId)]);
         markSaved(undefined);
         afterSave(fields);
         return true;
@@ -432,7 +468,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     if (kept) {
       draft.current = { id: kept.id, revision: kept.revision };
       setSaveState('saved');
-      setFiles((current) => [...(kept.attachments ?? []).map(serverItem), ...current.filter((item) => !item.serverId && !ids.has(item.id))]);
+      setFiles((current) => [...(kept.attachments ?? []).map(serverItem), ...current.filter((item) => !item.serverId && !item.carriedId && !ids.has(item.id))]);
       return;
     }
     if (refusedDraft(answer)) return;
@@ -458,6 +494,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     if (!item) return;
     touched.current = true;
     if (!item.serverId) {
+      // A file still here, or a forward's file not carried after all.
       setFiles((current) => current.filter((one) => one.id !== id));
       return;
     }
@@ -486,7 +523,10 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     let signature: string;
     // Whatever is not saved yet is saved first (the draft made, when there is none): the backend sends what info@ holds.
     const kept = !draftsOff.current && (await save({ make: true }));
-    if (blocked.current) return;
+    if (blocked.current) {
+      if (conflictRef.current) setFeedback({ text: 'Taslak başka bir pencerede değişti; önce son hâlini aç ya da kendi metnini kaydet.' });
+      return;
+    }
     if (!kept && draft.current && !draftsOff.current) {
       setFeedback({ text: lastSaveError.current ?? 'Taslak kaydedilemedi; ileti gitmedi.' });
       return;
@@ -497,9 +537,9 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
       options = {};
       signature = `taslak ${current.id} ${current.revision}`;
     } else {
-      const message = sendMessageOf(composed);
+      const carried = filesRef.current.filter((item) => item.carriedId).map((item) => item.carriedId!);
+      const message = answering?.mode === 'forward' ? { ...sendMessageOf(composed), original_attachments: carried } : sendMessageOf(composed);
       const local = filesRef.current.filter((item) => item.file).map((item) => item.file!);
-      const answering = answerLocal.current;
       path = answering ? paths.answer(answering.messageId, answering.mode) : paths.messages;
       options = local.length > 0 ? { message, files: local } : { json: message };
       signature = sendSignature(message, local);
@@ -587,16 +627,14 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     });
 
   /**
-   * Closing keeps the draft: what is not saved yet is saved first. A reply's
-   * draft made when the window opened and never written in goes away.
+   * Closing keeps the draft: what is not saved yet is saved first. A window
+   * with nothing written closes at once and keeps nothing.
    */
   const close = () => {
     stopTimer();
     void enqueue(async () => {
-      if (draft.current && createdHere.current && !touched.current) {
-        const current = draft.current;
-        draft.current = null;
-        void request('DELETE', paths.remove(current.id, current.revision));
+      // Nothing written: nothing to keep (a reply opened and left makes no draft).
+      if (!draft.current && (!touched.current || !latest.current || !hasContent(draftFieldsOf(latest.current)) || (answering && !textWritten(latest.current)))) {
         onClose();
         return;
       }
@@ -628,6 +666,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
       latest.current = null;
       touched.current = false;
       blocked.current = false;
+      conflictRef.current = false;
       setConflict(null);
       setInitial(initialOf(fresh));
       setFiles((fresh.attachments ?? []).map(serverItem));
@@ -640,7 +679,9 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     if (!conflict || !draft.current) return;
     draft.current = { ...draft.current, revision: conflict.revision };
     blocked.current = false;
+    conflictRef.current = false;
     setConflict(null);
+    setFeedback(null);
     void enqueue(() => save({ full: true }));
   };
 
@@ -650,7 +691,6 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     latest.current = null;
     touched.current = false;
     blocked.current = false;
-    createdHere.current = false;
     keyState.current = { key: '', signature: '', last: null };
     setHasDraft(false);
     setFiles([]);
@@ -670,7 +710,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
         : 'Yeni posta';
   // A plain function, not a component: a component made here would be a new one on every render and remount the editor.
   const frame = (children: ReactNode) =>
-    layout === 'page' ? <AppShellFill className="mx-auto w-full max-w-3xl gap-3">{children}</AppShellFill> : <div className="flex min-h-0 flex-1 flex-col gap-3 p-0 lg:p-3">{children}</div>;
+    layout === 'page' ? <AppShellFill className="mx-auto w-full max-w-3xl gap-3">{children}</AppShellFill> : <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-0 lg:p-3">{children}</div>;
 
   if (openFailure) {
     return frame(
@@ -743,9 +783,10 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
   const wait = retry ? Math.max(0, Math.ceil((retry.at - now) / 1000)) : 0;
 
   const notice =
-    feedback || limits.length > 0 || conflict || noDrafts ? (
+    feedback || limits.length > 0 || conflict || noDrafts || lastSendFailed ? (
       <div className="flex flex-col gap-1">
         {noDrafts ? <p className="text-xs text-muted-foreground">{noDrafts}</p> : null}
+        {lastSendFailed && !feedback ? <p className="text-xs text-warning">Bu taslağın son gönderimi başarısız oldu; yeniden gönderebilirsin.</p> : null}
         {conflict ? (
           <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-warning">
             <span>{draftProblemText('mail.draft_changed', 409)}</span>
@@ -775,6 +816,9 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
       </div>
     ) : null;
 
+  // What the send quotes below the text, shown folded under the window.
+  const quotedId = start.kind === 'answer' ? start.messageId : start.kind === 'draft' && start.draft.quote !== 'none' ? start.draft.originalId : undefined;
+
   // Kimden is chosen before the draft is made; a draft keeps the address it was made from.
   const shownFrom = hasDraft || start.kind !== 'new' ? fromOptions.filter((option) => option.address === initial.from).slice(0, 1) : fromOptions;
 
@@ -803,6 +847,8 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
         notice={notice}
         onDiscard={hasDraft ? discard : undefined}
         onClose={close}
+        focusBody={start.kind === 'answer' && start.mode !== 'forward'}
+        quoted={quotedId ? <QuotedMessage path={`${MAIL_FILE_PREFIX}${MAILBOX_BASE[box]}/messages/${quotedId}`} /> : undefined}
       />
     </>,
   );

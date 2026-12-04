@@ -6,7 +6,7 @@
  * revision it changes. Pure, for the tests: the window (ComposeWindow), the
  * pages and the site's route (src/app/api/mail) use it.
  */
-import type { ComposerDraft, ComposerRecipient } from '@/components/mail/compose';
+import { textAsHtml, type ComposerDraft, type ComposerRecipient } from '@/components/mail/compose';
 import type { MailAddress, MailBox, MessageSummary } from '@/components/mail/types';
 
 /** Where a box's calls start. */
@@ -24,6 +24,9 @@ export function isAnswerMode(value: unknown): value is AnswerMode {
 /** The window's heading for each way of writing. */
 export const ANSWER_TITLE: Readonly<Record<AnswerMode, string>> = { reply: 'Yanıtla', 'reply-all': 'Tümünü yanıtla', forward: 'İlet' };
 
+/** What a draft's send quotes below its text (none for a new message and for drafts made before quotes went to the send). */
+export type DraftQuote = 'none' | 'reply' | 'forward';
+
 export type DraftAttachment = Readonly<{ id: string; name: string; contentType: string; size: number }>;
 
 /** send.Draft (a list's row, a save's answer) and send.DraftDetail (a draft opened), as the window reads them. */
@@ -40,6 +43,13 @@ export type Draft = Readonly<{
   updatedAt: string;
   /** Its latest send, one that failed (the draft stays). */
   lastSendId?: string;
+  /**
+   * What the send puts below the text (skymail-backend writes it then, never
+   * into the draft): the original of a reply or of a forward, or nothing.
+   */
+  quote: DraftQuote;
+  /** The message a reply or a forward answers; shown below the window, read only. */
+  originalId?: string;
   /** DraftDetail only: the body as saved (untrusted HTML; the window filters it again). */
   bodyHtml?: string;
   /** DraftDetail only. */
@@ -88,7 +98,9 @@ export function draftFrom(value: unknown): Draft | null {
     kind: KINDS.includes(v.kind as Draft['kind']) ? (v.kind as Draft['kind']) : 'new',
     attachmentCount: typeof v.attachment_count === 'number' ? v.attachment_count : 0,
     updatedAt: typeof v.updated_at === 'string' ? v.updated_at : '',
+    quote: v.quote === 'reply' || v.quote === 'forward' ? v.quote : 'none',
   };
+  if (typeof v.original_id === 'number' && Number.isSafeInteger(v.original_id) && v.original_id > 0) draft.originalId = String(v.original_id);
   if (typeof v.last_send_id === 'string' && /^[0-9a-f-]{36}$/.test(v.last_send_id)) draft.lastSendId = v.last_send_id;
   const body = v.body as { content?: unknown; content_type?: unknown } | undefined;
   if (body && typeof body.content === 'string') {
@@ -99,7 +111,7 @@ export function draftFrom(value: unknown): Draft | null {
 }
 
 /** The fields of a draft the browser is given: never who saved it last, nor anything the backend adds later. */
-const WIRE_FIELDS = ['id', 'revision', 'from', 'to', 'cc', 'bcc', 'subject', 'kind', 'attachment_count', 'updated_at', 'last_send_id', 'body', 'attachments'] as const;
+const WIRE_FIELDS = ['id', 'revision', 'from', 'to', 'cc', 'bcc', 'subject', 'kind', 'attachment_count', 'updated_at', 'last_send_id', 'body', 'attachments', 'original_id', 'quote'] as const;
 
 /**
  * A draft answer of the backend as the site's route passes it to the window:
@@ -112,18 +124,6 @@ export function draftWire(value: unknown): Record<string, unknown> | null {
   const out: Record<string, unknown> = {};
   for (const name of WIRE_FIELDS) if (name in v) out[name] = v[name];
   return out;
-}
-
-function escape(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
-/** A text body as the editor holds it: one line per line. */
-export function textAsHtml(text: string): string {
-  return text
-    .split(/\r?\n/)
-    .map((line) => `<div>${line ? escape(line) : '<br>'}</div>`)
-    .join('');
 }
 
 /** The drafts view's rows (GET …/drafts): a page and whether there is one after it. */
@@ -143,7 +143,7 @@ export function draftSummary(draft: Draft): MessageSummary {
     from: { address: draft.from },
     to: [...draft.to, ...draft.cc],
     subject: draft.subject,
-    preview: draft.kind === 'reply' || draft.kind === 'reply_all' ? 'Yanıt' : draft.kind === 'forward' ? 'İletme' : '',
+    preview: draft.lastSendId ? 'Gönderilemedi' : draft.kind === 'reply' || draft.kind === 'reply_all' ? 'Yanıt' : draft.kind === 'forward' ? 'İletme' : '',
     date: draft.updatedAt,
     unread: false,
     starred: false,
@@ -201,7 +201,7 @@ export type DraftRequest = {
   subject?: string;
   body?: { content_type: 'html'; content: string };
   revision?: number;
-  answers?: { message_id: number; mode: AnswerMode; quote?: boolean };
+  answers?: { message_id: number; mode: AnswerMode; original_attachments?: string[] };
 };
 
 /** A new draft: everything it says. */
@@ -234,15 +234,24 @@ export function draftSaveRequest(saved: DraftFields, current: DraftFields, revis
   return out;
 }
 
-/** Whether a window's text says anything yet: an empty one is not kept as a draft. */
-export function hasContent(fields: DraftFields): boolean {
-  if (fields.to.length + fields.cc.length + fields.bcc.length > 0 || fields.subject.trim()) return true;
-  const text = fields.bodyHtml
+/** The text a body holds, its signature left out. */
+function bodyText(html: string): string {
+  return html
     .replace(/<div data-signature="">[\s\S]*$/, '')
     .replace(/<[^>]*>/g, '')
     .replace(/&nbsp;/g, ' ')
     .trim();
-  return text.length > 0;
+}
+
+/** Whether a window's text says anything yet: an empty one is not kept as a draft. */
+export function hasContent(fields: DraftFields): boolean {
+  if (fields.to.length + fields.cc.length + fields.bcc.length > 0 || fields.subject.trim()) return true;
+  return bodyText(fields.bodyHtml).length > 0;
+}
+
+/** Whether a word was written in the text (a reply's recipients and subject are given, not written). */
+export function textWritten(draft: Pick<ComposerDraft, 'bodyHtml'>): boolean {
+  return bodyText(draft.bodyHtml).length > 0;
 }
 
 /** The backend's paths, under a box's base. */

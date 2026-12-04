@@ -2,8 +2,8 @@
 
 import { Button, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, Input, SaveStatus, type SaveState } from '@skylab-kulubu/skylcn-ui';
 import { Bold, Italic, Link2, Underline, type LucideIcon } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
-import { sanitizeSignature } from '@/components/mail/compose';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { sanitizeSignature, textAsHtml } from '@/components/mail/compose';
 import { linkHref } from '@/components/mail/Composer';
 import { MAX_SIGNATURE_CHARACTERS, signatureFailureText, type SignatureOutcome } from '@/lib/signatures';
 
@@ -44,6 +44,26 @@ export function SignatureEditor({ title, description, initialHtml, save }: Signa
   const [changed, setChanged] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkText, setLinkText] = useState('');
+  const [active, setActive] = useState(0);
+  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+
+  // The bar is one tab stop; the arrows move inside it (the ARIA toolbar pattern, as in the writing window).
+  const toolbarKeys = (event: KeyboardEvent<HTMLDivElement>) => {
+    const count = FORMATS.length + 1;
+    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    if (step === 0 && event.key !== 'Home' && event.key !== 'End') return;
+    const target = event.key === 'Home' ? 0 : event.key === 'End' ? count - 1 : (active + step + count) % count;
+    event.preventDefault();
+    setActive(target);
+    buttons.current[target]?.focus();
+  };
+  const roving = (index: number) => ({
+    ref: (element: HTMLButtonElement | null) => {
+      buttons.current[index] = element;
+    },
+    tabIndex: index === active ? 0 : -1,
+    onFocus: () => setActive(index),
+  });
 
   useEffect(() => {
     if (editor.current) editor.current.innerHTML = sanitizeSignature(initialHtml);
@@ -112,10 +132,11 @@ export function SignatureEditor({ title, description, initialHtml, save }: Signa
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
         <div className="rounded-md border border-border">
-          <div role="toolbar" aria-label="Biçim" aria-controls={`${id}-body`} className="flex items-center gap-0.5 border-b border-border-subtle px-2 py-1">
-            {FORMATS.map(({ command, label, icon: Icon }) => (
+          <div role="toolbar" aria-label="Biçim" aria-controls={`${id}-body`} onKeyDown={toolbarKeys} className="flex items-center gap-0.5 border-b border-border-subtle px-2 py-1">
+            {FORMATS.map(({ command, label, icon: Icon }, index) => (
               <button
                 key={command}
+                {...roving(index)}
                 type="button"
                 aria-label={label}
                 title={label}
@@ -127,6 +148,7 @@ export function SignatureEditor({ title, description, initialHtml, save }: Signa
               </button>
             ))}
             <button
+              {...roving(FORMATS.length)}
               type="button"
               aria-label="Bağlantı"
               title="Bağlantı"
@@ -168,6 +190,15 @@ export function SignatureEditor({ title, description, initialHtml, save }: Signa
             contentEditable
             suppressContentEditableWarning
             onInput={() => setChanged(true)}
+            // Pasted HTML keeps only what a signature may hold.
+            onPaste={(event) => {
+              const html = event.clipboardData.getData('text/html');
+              const text = event.clipboardData.getData('text/plain');
+              if (!html && !text) return;
+              event.preventDefault();
+              document.execCommand('insertHTML', false, html ? sanitizeSignature(html) : textAsHtml(text));
+              setChanged(true);
+            }}
             className="min-h-24 px-3 py-2 text-sm leading-relaxed text-foreground outline-hidden [&_a]:text-skylab-300 [&_a]:underline"
           />
         </div>

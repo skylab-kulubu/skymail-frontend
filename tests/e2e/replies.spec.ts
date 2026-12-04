@@ -26,7 +26,7 @@ async function answerDrafts(page: Page, sub: string, mode: string) {
   return (await backendLog(page)).drafts.filter((c) => c.sub === sub && c.action === "create" && c.request?.answers?.message_id === 1002 && c.request.answers.mode === mode);
 }
 
-test("Yanıtla opens beside the conversation with the quote, and the reply goes from its draft", async ({ page, signIn }) => {
+test("Yanıtla opens beside the conversation from the defaults; the original is shown apart and quoted by the send", async ({ page, signIn }) => {
   await signIn("member");
   await page.goto("/inbox?thread=101");
   await expect(pane(page).getByRole("heading", { name: SPONSOR, level: 2 })).toBeVisible();
@@ -36,40 +36,48 @@ test("Yanıtla opens beside the conversation with the quote, and the reply goes 
   await expect(page.getByRole("textbox", { name: "Konu" })).toHaveValue(`RE: ${SPONSOR}`);
   await expect(page.getByRole("combobox", { name: "Kime" }).locator("xpath=..")).toContainText("Ece Ak");
   const body = page.getByRole("textbox", { name: "İleti metni" });
-  await expect(body).toContainText("Kimden:");
-  expect(await answerDrafts(page, PROFILES.member.sub, "reply")).toHaveLength(1);
-
-  await body.click();
-  await page.keyboard.press(process.platform === "darwin" ? "Meta+ArrowUp" : "Control+Home");
+  // The text holds only what the person writes; the original is below it, folded and read only.
+  await expect(body).not.toContainText("Kimden:");
+  // Nothing is written yet: no draft. The caret waits at the start of the text.
+  expect(await answerDrafts(page, PROFILES.member.sub, "reply")).toHaveLength(0);
+  await expect(body).toBeFocused();
   await page.keyboard.type("Salı olur.");
+  await expect(body).toContainText(/^Salı olur\./);
+  await page.getByRole("button", { name: "Önceki ileti" }).click();
+  await expect(page.locator(`iframe[title="Önceki ileti: ${SPONSOR}"]`)).toBeVisible();
+  await expect.poll(async () => (await answerDrafts(page, PROFILES.member.sub, "reply")).length, { timeout: 15_000 }).toBe(1);
   await page.getByRole("button", { name: "Gönder", exact: true }).click();
   await expect(pane(page).getByRole("status").filter({ hasText: /^Gönderildi\.$/ })).toBeVisible();
 
   const [sent] = (await backendLog(page)).sends.filter((s) => s.sub === PROFILES.member.sub && s.subject === `RE: ${SPONSOR}`);
   expect(sent).toMatchObject({ way: "draft", to: [{ address: "ece.ak@ornek-sirket.com" }] });
   expect(sent.body.content).toContain("Salı olur.");
+  // The backend quotes the original at the send.
   expect(sent.body.content).toContain("Kimden:");
 
   await pane(page).getByRole("button", { name: "Kapat" }).click();
-  await expect(pane(page).getByRole("heading", { name: SPONSOR, level: 2 })).toBeVisible();
+  await expect(pane(page).getByRole("heading", { name: SPONSOR, level: 2 })).toBeFocused();
 });
 
-test("İlet carries the original's files; a reply closed before a word is written leaves no draft", async ({ page, signIn }) => {
+test("İlet carries the original's files; a reply closed before a word is written makes no draft", async ({ page, signIn }) => {
   await signIn("yk");
   await page.goto("/inbox?thread=101");
   await pane(page).getByRole("button", { name: "İlet", exact: true }).click();
   await expect(pane(page).getByRole("heading", { name: "İlet", level: 2 })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Konu" })).toHaveValue(`FW: ${SPONSOR}`);
-  await expect(page.getByRole("list", { name: "Ekler" }).filter({ hasText: "sponsorluk-sunumu.pdf" }).last()).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Kime" })).toBeFocused();
+  await expect(page.getByRole("list", { name: "Ekler" }).last()).toContainText("sponsorluk-sunumu.pdf");
 
-  const [forward] = await answerDrafts(page, PROFILES.yk.sub, "forward");
   await page.getByRole("button", { name: "Kapat" }).click();
   await expect(pane(page).getByRole("heading", { name: SPONSOR, level: 2 })).toBeVisible();
-  await expect.poll(async () => (await backendLog(page)).drafts.filter((c) => c.id === forward.id && c.action === "delete")).toHaveLength(1);
+  expect(await answerDrafts(page, PROFILES.yk.sub, "forward")).toHaveLength(0);
 
-  // r opens a reply, as in Gmail and Outlook.
+  // r opens a reply, as in Gmail and Outlook; closed unwritten, it leaves nothing either.
   await page.keyboard.press("r");
   await expect(pane(page).getByRole("heading", { name: "Yanıtla", level: 2 })).toBeVisible();
+  await page.getByRole("button", { name: "Kapat" }).click();
+  await expect(pane(page).getByRole("heading", { name: SPONSOR, level: 2 })).toBeVisible();
+  expect(await answerDrafts(page, PROFILES.yk.sub, "reply")).toHaveLength(0);
 });
 
 test("DK reads a person's conversation with no Yanıtla, Tümünü yanıtla or İlet", async ({ page, signIn }) => {

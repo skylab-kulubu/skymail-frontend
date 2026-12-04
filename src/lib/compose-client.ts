@@ -62,3 +62,21 @@ export function request(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: strin
 export function newKey(): string {
   return crypto.randomUUID();
 }
+
+/**
+ * A request that outlives the page (fetch keepalive), for the last save when
+ * the page goes away. Its answer is never read; a body past the browser's
+ * keepalive limit (64 KB) is not sent, and the draft keeps its last save.
+ */
+export function keepalive(method: 'POST' | 'PATCH', path: string, json: unknown): void {
+  try {
+    void fetch(`${MAIL_FILE_PREFIX}${path}`, {
+      method,
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(json),
+    }).catch(() => undefined);
+  } catch {
+    // Over the limit: nothing more can go.
+  }
+}

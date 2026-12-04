@@ -5,8 +5,12 @@
 //    with an Idempotency-Key; GET /v1/me/messages/{id}/compose?mode=.
 //  - Drafts: POST/GET /v1/me/drafts, GET/PATCH/DELETE /v1/me/drafts/{id}
 //    (revision: 409 mail.draft_changed), POST /v1/me/drafts/{id}/attachments,
-//    DELETE …/attachments/{aid}, POST /v1/me/drafts/{id}/send?revision=.
-//    A reply's draft (answers) gets the reply's defaults and the quote.
+//    DELETE …/attachments/{aid} (the id path-unescaped only: a + stays a +),
+//    POST /v1/me/drafts/{id}/send?revision=. A reply's or a forward's draft
+//    (answers) gets the defaults and no quote: it says quote (reply|forward)
+//    and original_id, and its send quotes the original below the text (409
+//    mail.original_gone when the original is no longer there). A draft's
+//    files get ids with = and + in them, as Graph's do.
 //  - GET /v1/me/sends and /v1/me/sends/{id}; GET/PUT /v1/me/signature.
 // The same key answers the first send again; a failed one that may pass is
 // tried again by the same request. What the tests ask for is said in the
@@ -129,7 +133,7 @@ function defaults(original, mode, address) {
   return { from: address, to: mode === "reply-all" ? [...to, ...others(original.to)] : to, cc: mode === "reply-all" ? others(original.cc) : [], subject: `RE: ${original.subject}`, attachments: [] };
 }
 
-/** The original quoted below a reply, as the backend writes it. */
+/** The original quoted below a reply or a forward, as the backend writes it at the send. */
 function quote(original) {
   const text = original.body.text ?? original.body.html.replace(/<[^>]*>/g, " ");
   return `<hr><div><b>Kimden:</b> ${original.from.name ?? ""} &lt;${original.from.address}&gt;<br><b>Konu:</b> ${original.subject}</div><br><div>${text}</div>`;
@@ -145,7 +149,7 @@ const now = () => new Date().toISOString();
 /** send.Draft (list, save) or send.DraftDetail (opened, made, attachments). */
 function shown(draft, { body = true, attachments = true } = {}) {
   const { content, files, ...rest } = draft;
-  const out = { ...rest, attachment_count: files.length, size_bytes: content.length + files.reduce((sum, f) => sum + f.size, 0) };
+  const out = { quote: "none", ...rest, attachment_count: files.length, size_bytes: content.length + files.reduce((sum, f) => sum + f.size, 0) };
   if (body) out.body = { content_type: "html", content };
   if (attachments) out.attachments = files.map(({ id, name, content_type, size }) => ({ id, name, content_type, size }));
   return out;
@@ -232,9 +236,12 @@ export function sendRoute(req, res, url, sub, address, { json, box }) {
         const original = box.find((x) => x.id === r.answers.message_id);
         if (!original) return problem(json, res, 404, "mail.not_found");
         const d = defaults(original, r.answers.mode, address);
-        Object.assign(draft, { to: r.to ?? d.to, cc: r.cc ?? d.cc, subject: r.subject ?? d.subject, kind: r.answers.mode.replace("-", "_"), original_id: original.id });
-        if (r.answers.quote !== false) draft.content += quote(original);
-        if (r.answers.mode === "forward") draft.files = d.attachments.map((a) => ({ ...a }));
+        const forward = r.answers.mode === "forward";
+        Object.assign(draft, { to: r.to ?? d.to, cc: r.cc ?? d.cc, subject: r.subject ?? d.subject, kind: r.answers.mode.replace("-", "_"), original_id: original.id, quote: forward ? "forward" : "reply" });
+        if (forward) {
+          const carried = r.answers.original_attachments;
+          draft.files = d.attachments.filter((a) => !carried || carried.includes(a.id)).map((a) => ({ ...a }));
+        }
       }
       if (draft.from !== address) return problem(json, res, 403, "mail.from_not_allowed");
       mine.set(draft.id, draft);
@@ -277,7 +284,7 @@ export function sendRoute(req, res, url, sub, address, { json, box }) {
     readRequest(req).then(({ files }) => {
       const blocked = files.findIndex((file) => file.name.toLowerCase().endsWith(".exe"));
       if (blocked >= 0) return problem(json, res, 400, "mail.attachment_blocked", { index: blocked });
-      for (const file of files) draft.files.push({ id: `AAMk-ek-${randomUUID().slice(0, 8)}`, ...file });
+      for (const file of files) draft.files.push({ id: `AAMk+ek=${randomUUID().slice(0, 8)}==`, ...file });
       changed();
       draftLog.push({ sub, action: "attach", id: draft.id, files: files.map((f) => f.name) });
       json(res, 200, shown(draft, { body: false }));
@@ -285,6 +292,7 @@ export function sendRoute(req, res, url, sub, address, { json, box }) {
     return true;
   }
   if (m[2] === "attachments" && req.method === "DELETE" && m[3]) {
+    // As the backend reads it: the path unescaped (%2B is +, a + stays a +), nothing more.
     const at = draft.files.findIndex((f) => f.id === decodeURIComponent(m[3]));
     if (at < 0) return problem(json, res, 400, "mail.bad_attachment"), true;
     draft.files.splice(at, 1);
@@ -296,7 +304,13 @@ export function sendRoute(req, res, url, sub, address, { json, box }) {
     readBody(req).then(() => {
       if (stale(revisionOf(url))) return problem(json, res, 409, "mail.draft_changed", { revision: draft.revision });
       const key = req.headers["idempotency-key"];
-      const message = { from: draft.from, to: draft.to, cc: draft.cc, bcc: draft.bcc, subject: draft.subject, body: { content_type: "html", content: draft.content } };
+      let content = draft.content;
+      if (draft.quote && draft.quote !== "none") {
+        const original = box.find((x) => x.id === draft.original_id);
+        if (!original) return problem(json, res, 409, "mail.original_gone");
+        content += quote(original);
+      }
+      const message = { from: draft.from, to: draft.to, cc: draft.cc, bcc: draft.bcc, subject: draft.subject, body: { content_type: "html", content } };
       sendLog.push({ sub, key, way: "draft", draft: draft.id, revision: draft.revision, contentType: "", from: draft.from, to: draft.to, subject: draft.subject, body: message.body, files: draft.files.map(({ name, size }) => ({ name, size })) });
       sendOne({ sub, key, address, message, files: draft.files }, (status, body, headers) => {
         // Sent (or it may have gone): no longer a draft. Failed: it stays, with its send.
