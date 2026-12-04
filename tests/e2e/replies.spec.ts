@@ -11,7 +11,7 @@ import { PROFILES } from "./fixtures/session";
 
 type Log = {
   sends: { sub: string; way: string; draft?: number; subject: string; to: { address: string }[]; body: { content: string } }[];
-  drafts: { sub: string; action: string; id: number; request?: { answers?: { message_id: number; mode: string } } }[];
+  drafts: { sub: string; action: string; id: number; request?: { answers?: { message_id: number; mode: string }; quote?: string; revision?: number } }[];
 };
 
 async function backendLog(page: Page): Promise<Log> {
@@ -84,6 +84,32 @@ test("İlet carries the original's files; a reply closed before a word is writte
   await expect(pane(page).getByRole("heading", { name: SPONSOR, level: 2 })).toBeVisible();
   expect(await answerDrafts(page, PROFILES.yk.sub, "reply")).toHaveLength(0);
 });
+
+for (const [subject, said] of [
+  ["e2e: asıl yok", "Asıl ileti artık yok."],
+  ["e2e: büyük", "Alıntıyla birlikte ileti 25 MB’ı aşıyor."],
+] as const) {
+  test(`a send refused for its quote (${said}) goes without it on request`, async ({ page, signIn }) => {
+    await signIn("dkHolder");
+    await page.goto("/inbox?thread=101");
+    await pane(page).getByRole("button", { name: "Yanıtla", exact: true }).click();
+    await expect(pane(page).getByRole("heading", { name: "Yanıtla", level: 2 })).toBeVisible();
+    await page.keyboard.type("Tamam.");
+    await page.getByRole("textbox", { name: "Konu" }).fill(subject);
+    await page.getByRole("button", { name: "Gönder", exact: true }).click();
+    await expect(page.locator("section footer").getByRole("alert")).toContainText(said);
+
+    await page.getByRole("button", { name: "Alıntısız gönder" }).click();
+    await expect(pane(page).getByRole("status").filter({ hasText: /^Gönderildi\.$/ })).toBeVisible();
+    const log = await backendLog(page);
+    const sends = log.sends.filter((s) => s.subject === subject);
+    expect(sends.at(-1)?.body.content).toContain("Tamam.");
+    expect(sends.at(-1)?.body.content).not.toContain("Kimden:");
+    const dropped = log.drafts.filter((c) => c.id === sends.at(-1)?.draft && c.action === "save" && c.request?.quote === "none");
+    expect(dropped).toHaveLength(1);
+    expect(dropped[0].request?.revision).toBeGreaterThan(0);
+  });
+}
 
 test("DK reads a person's conversation with no Yanıtla, Tümünü yanıtla or İlet", async ({ page, signIn }) => {
   await signIn("dk");

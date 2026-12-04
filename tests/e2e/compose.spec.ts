@@ -238,6 +238,10 @@ test("the limits and Exchange's refusal are said in Turkish; a changed message g
   await sendButton(page).click();
   await expect(problem(page)).toHaveText("Kulüp kutusunun gönderim sınırı doldu (günde 800 dış alıcı). 1 sa sonra yeniden dene.");
 
+  await page.getByRole("textbox", { name: "Konu" }).fill("e2e: uzun metin");
+  await sendButton(page).click();
+  await expect(problem(page)).toHaveText("İletinin metni en çok 1 MB olabilir.");
+
   await page.getByRole("textbox", { name: "Konu" }).fill("e2e: exchange");
   await sendButton(page).click();
   await expect(problem(page)).toHaveText("Adresin Exchange'te henüz yok.");

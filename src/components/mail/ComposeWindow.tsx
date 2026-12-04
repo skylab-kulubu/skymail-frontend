@@ -85,7 +85,8 @@ type Item = Readonly<{
 }>;
 
 /** What the window says under the text after a send that did not go through. */
-type Feedback = { text: string; retry?: { at: number } };
+/** `withoutQuote`: the send was refused for its quote (the original gone, or past 25 MB with it); it may go without. */
+type Feedback = { text: string; retry?: { at: number }; withoutQuote?: boolean };
 
 /** How often a changed draft is saved (SPEC §7.3). */
 export const SAVE_EVERY_MS = 5000;
@@ -150,6 +151,8 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
   const [noDrafts, setNoDrafts] = useState<string | null>(null);
   const [hasDraft, setHasDraft] = useState(start.kind === 'draft');
   const [lastSendFailed, setLastSendFailed] = useState(false);
+  // Whether the send quotes the original below the text; off once the person sends without it.
+  const [quoteOn, setQuoteOn] = useState(start.kind === 'answer' || (start.kind === 'draft' && start.draft.quote !== 'none'));
   const [sending, setSending] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [record, setRecord] = useState<SendRecord | null>(null);
@@ -619,6 +622,12 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
 
   const refusedSend = (problem: SendProblem, answer: Answer, names: { name: string }[], waitSeconds?: number) => {
     if (refusedDraft(answer)) return;
+    // The quote is the draft send's: without it the message may still go.
+    const quoteInTheWay = quoteOn && draft.current !== null && (problem.code === 'mail.original_gone' || problem.code === 'mail.too_large');
+    if (quoteInTheWay) {
+      setFeedback({ text: problem.code === 'mail.original_gone' ? 'Asıl ileti artık yok.' : 'Alıntıyla birlikte ileti 25 MB’ı aşıyor.', withoutQuote: true });
+      return;
+    }
     const blockedIndex = problem.code === 'mail.attachment_blocked' ? problem.params.index : undefined;
     if (typeof blockedIndex === 'number') {
       setFiles((current) => current.map((item, index) => (index === blockedIndex ? { ...item, status: 'error', error: 'Bu tür dosya gönderilemez.' } : item)));
@@ -633,6 +642,31 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     setSending(true);
     setFeedback(null);
     void enqueue(() => sendNow(composed)).finally(() => {
+      inFlight.current = false;
+      setSending(false);
+    });
+  };
+
+  /** The quote dropped from the draft (PATCH quote: "none", with its revision), then the same send again. */
+  const sendWithoutQuote = () => {
+    const composed = latest.current;
+    if (!composed || inFlight.current) return;
+    inFlight.current = true;
+    setSending(true);
+    setFeedback(null);
+    void enqueue(async () => {
+      const current = draft.current;
+      if (!current) return;
+      const answer = await request('PATCH', paths.draft(current.id), { json: { quote: 'none', revision: current.revision } satisfies DraftRequest });
+      const kept = answer.status === 200 ? draftFrom(answer.body) : null;
+      if (!kept) {
+        if (!refusedDraft(answer)) setFeedback({ text: draftProblemText(sendProblemFrom(answer.status, answer.body).code, answer.status, original) });
+        return;
+      }
+      draft.current = { id: kept.id, revision: kept.revision };
+      setQuoteOn(false);
+      await sendNow(composed);
+    }).finally(() => {
       inFlight.current = false;
       setSending(false);
     });
@@ -837,6 +871,11 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
         {feedback ? (
           <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">
             <span>{feedback.text}</span>
+            {feedback.withoutQuote ? (
+              <Button size="xs" variant="outline" disabled={sending} onClick={sendWithoutQuote}>
+                Alıntısız gönder
+              </Button>
+            ) : null}
             {retry ? (
               <Button size="xs" variant="outline" disabled={wait > 0 || sending} onClick={() => latest.current && send(latest.current)}>
                 {wait > 0 ? `Yeniden dene (${wait} sn)` : 'Yeniden dene'}
@@ -879,7 +918,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
         onDiscard={hasDraft ? discard : undefined}
         onClose={close}
         focusBody={start.kind === 'answer' && start.mode !== 'forward'}
-        quoted={quotedId ? <QuotedMessage path={`${MAIL_FILE_PREFIX}${MAILBOX_BASE[box]}/messages/${quotedId}`} /> : undefined}
+        quoted={quotedId && quoteOn ? <QuotedMessage path={`${MAIL_FILE_PREFIX}${MAILBOX_BASE[box]}/messages/${quotedId}`} /> : undefined}
       />
     </>,
   );

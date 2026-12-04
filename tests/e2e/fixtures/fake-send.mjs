@@ -23,6 +23,10 @@
 //  - "e2e: adres"        202 sent, then from_mismatch
 //  - "e2e: yavaş"        202 sent after 1.5 s (a second press meanwhile must send nothing)
 //  - "e2e: taslak dolu"  a new draft is 409 mail.too_many_drafts
+//  - "e2e: asıl yok"     a quoting draft's send is 409 mail.original_gone (the original went)
+//  - "e2e: büyük"        a quoting draft's send is 413 mail.too_large (past 25 MB with the quote)
+//  - "e2e: uzun metin"   a send is 413 mail.body_too_large
+// A save may set quote: "none" (only none: 400 mail.bad_message otherwise).
 //  - anything else       202 sent, then confirmed on the first poll
 // An attachment named *.exe is 400 mail.attachment_blocked with its index.
 import { randomUUID } from "node:crypto";
@@ -272,6 +276,10 @@ export function sendRoute(req, res, url, sub, address, { json, box }) {
     readRequest(req).then(({ message }) => {
       const r = message ?? {};
       if (stale(r.revision)) return problem(json, res, 409, "mail.draft_changed", { revision: draft.revision });
+      if ("quote" in r) {
+        if (r.quote !== "none") return problem(json, res, 400, "mail.bad_message");
+        draft.quote = "none";
+      }
       for (const field of ["to", "cc", "bcc", "subject"]) if (field in r) draft[field] = r[field];
       if (r.body) draft.content = r.body.content;
       changed();
@@ -305,9 +313,11 @@ export function sendRoute(req, res, url, sub, address, { json, box }) {
       if (stale(revisionOf(url))) return problem(json, res, 409, "mail.draft_changed", { revision: draft.revision });
       const key = req.headers["idempotency-key"];
       let content = draft.content;
+      if (draft.subject.includes("e2e: uzun metin")) return problem(json, res, 413, "mail.body_too_large");
       if (draft.quote && draft.quote !== "none") {
         const original = box.find((x) => x.id === draft.original_id);
-        if (!original) return problem(json, res, 409, "mail.original_gone");
+        if (!original || draft.subject.includes("e2e: asıl yok")) return problem(json, res, 409, "mail.original_gone");
+        if (draft.subject.includes("e2e: büyük")) return problem(json, res, 413, "mail.too_large", { limit_bytes: 26214400 });
         content += quote(original);
       }
       const message = { from: draft.from, to: draft.to, cc: draft.cc, bcc: draft.bcc, subject: draft.subject, body: { content_type: "html", content } };

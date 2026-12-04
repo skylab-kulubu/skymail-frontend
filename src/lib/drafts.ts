@@ -203,6 +203,8 @@ export type DraftRequest = {
   body?: { content_type: 'html'; content: string };
   revision?: number;
   answers?: { message_id: number; mode: AnswerMode; original_attachments?: string[] };
+  /** A save only: the send quotes nothing (a draft is only ever turned to none). */
+  quote?: 'none';
 };
 
 /** A new draft: everything it says. */
