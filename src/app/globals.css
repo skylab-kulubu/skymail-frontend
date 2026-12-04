@@ -1,0 +1,30 @@
+/*
+ * Bu dosya skylab-kulubu/skynotify-frontend@793864b70cde src/app/globals.css dosyasından uyarlanmıştır.
+ * Copyright (c) 2026 Enes Genç. MIT Lisansı; tam metin: THIRD_PARTY_NOTICES.md.
+ */
+@import 'tailwindcss' source(none);
+/* Tailwind reads class names from `src` only (skynotify-frontend's setup). */
+@source '../';
+/*
+ * skylcn-ui's theme (ADR 0055) without its components, plus one stylesheet per
+ * skylcn component the site renders, so Tailwind generates only the classes
+ * those use. A newly rendered component adds its `sources/<file>.css` here.
+ */
+@import '@skylab-kulubu/skylcn-ui/theme-base.css';
+@import '@skylab-kulubu/skylcn-ui/sources/app-shell.css';
+@import '@skylab-kulubu/skylcn-ui/sources/avatar.css';
+@import '@skylab-kulubu/skylcn-ui/sources/badge.css';
+@import '@skylab-kulubu/skylcn-ui/sources/button.css';
+@import '@skylab-kulubu/skylcn-ui/sources/checkbox.css';
+@import '@skylab-kulubu/skylcn-ui/sources/dialog.css';
+@import '@skylab-kulubu/skylcn-ui/sources/display-extra.css';
+@import '@skylab-kulubu/skylcn-ui/sources/feedback.css';
+@import '@skylab-kulubu/skylcn-ui/sources/field.css';
+@import '@skylab-kulubu/skylcn-ui/sources/notice.css';
+@import '@skylab-kulubu/skylcn-ui/sources/overflow-actions.css';
+@import '@skylab-kulubu/skylcn-ui/sources/page-header.css';
+@import '@skylab-kulubu/skylcn-ui/sources/save-status.css';
+@import '@skylab-kulubu/skylcn-ui/sources/select.css';
+@import '@skylab-kulubu/skylcn-ui/sources/state-card.css';
+@import '@skylab-kulubu/skylcn-ui/sources/task-page.css';
+@import '@skylab-kulubu/skylcn-ui/sources/tooltip.css';
