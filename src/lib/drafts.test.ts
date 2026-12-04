@@ -178,6 +178,8 @@ describe("a box's calls", () => {
   it('say their refusals in Turkish', () => {
     assert.equal(draftProblemText('mail.too_many_drafts', 409), 'En çok 200 taslak olabilir; Taslaklar’dan eskileri sil.');
     assert.equal(draftProblemText('mail.draft_changed', 409), 'Taslak başka bir pencerede değişti.');
+    assert.equal(draftProblemText('mail.original_gone', 409), 'Yanıtlanan ileti artık yok.');
+    assert.equal(draftProblemText('mail.original_gone', 409, 'forward'), 'İletilen ileti artık yok.');
     assert.equal(draftProblemText('', 0), 'Taslak kaydedilemedi; bağlantı geri gelince yeniden denenecek.');
     assert.equal(draftProblemText('', 401), 'Oturumun sona erdi. Sayfayı yenileyip yeniden gir.');
   });

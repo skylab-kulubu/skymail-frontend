@@ -35,7 +35,12 @@ function MessageBody({ message, state, onLoad }: { message: MailMessage; state?:
       </Notice>
     );
   }
-  return <Skeleton className="h-32 w-full" aria-label="İleti yükleniyor" />;
+  return (
+    <div role="status">
+      <span className="sr-only">İleti yükleniyor</span>
+      <Skeleton className="h-32 w-full" />
+    </div>
+  );
 }
 
 /**

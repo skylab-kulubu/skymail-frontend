@@ -8,6 +8,7 @@
  */
 import { textAsHtml, type ComposerDraft, type ComposerRecipient } from '@/components/mail/compose';
 import type { MailAddress, MailBox, MessageSummary } from '@/components/mail/types';
+import { originalGoneText, type OriginalKind } from '@/lib/send';
 
 /** Where a box's calls start. */
 export const MAILBOX_BASE: Readonly<Record<MailBox, '/v1/me' | '/v1/team'>> = { personal: '/v1/me', team: '/v1/team' };
@@ -272,7 +273,7 @@ export const draftPaths = (box: MailBox) => {
 };
 
 /** What the window says when a draft cannot be opened, saved or changed, in Turkish. */
-export function draftProblemText(code: string, status: number): string {
+export function draftProblemText(code: string, status: number, original?: OriginalKind): string {
   switch (code) {
     case 'mail.too_many_drafts':
       return 'En çok 200 taslak olabilir; Taslaklar’dan eskileri sil.';
@@ -283,9 +284,8 @@ export function draftProblemText(code: string, status: number): string {
     case 'mail.draft_busy':
       return 'Taslak şu an kaydediliyor.';
     case 'mail.original_gone':
-      return 'Yanıtlanan ileti artık kutuda değil.';
     case 'mail.not_found':
-      return 'Yanıtlanan ileti bulunamadı.';
+      return originalGoneText(code, original);
     case 'mail.body_too_large':
       return 'İletinin metni en çok 1 MB olabilir.';
     case 'mail.too_large':

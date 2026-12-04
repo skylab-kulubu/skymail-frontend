@@ -184,8 +184,6 @@ const CODE_TEXT: Readonly<Record<string, string>> = {
   'mail.bad_attachment': 'Ekin adı okunamadı ya da çok uzun.',
   'mail.from_not_allowed': 'Yalnız kendi kulüp adresinden gönderebilirsin.',
   'mail.no_active_address': 'Kulüp adresin etkin değil; ileti gitmedi.',
-  'mail.not_found': 'Yanıtlanan ileti bulunamadı.',
-  'mail.original_gone': 'Yanıtlanan ileti artık kutuda değil.',
   'mail.draft_not_found': 'Taslak artık yok; gönderilmiş ya da silinmiş olabilir.',
   'mail.draft_changed': 'Taslak başka bir pencerede değişti.',
   'mail.draft_busy': 'Taslak şu an kaydediliyor.',
@@ -198,7 +196,7 @@ const CODE_TEXT: Readonly<Record<string, string>> = {
  * What the window says of a refusal, in Turkish. `files` names the
  * attachment a blocked one points at (params.index).
  */
-export function sendProblemText(problem: SendProblem, files: readonly { name: string }[] = [], waitSeconds?: number): string {
+export function sendProblemText(problem: SendProblem, files: readonly { name: string }[] = [], waitSeconds?: number, original?: OriginalKind): string {
   const wait = waitSeconds ?? (typeof problem.params.retry_after === 'number' ? problem.params.retry_after : undefined);
   const later = wait ? ` ${waitText(wait)} sonra yeniden dene.` : '';
   switch (problem.code) {
@@ -231,11 +229,21 @@ export function sendProblemText(problem: SendProblem, files: readonly { name: st
       return name ? `“${name}” gönderilemez: programlar ve betikler ek olamaz.` : 'Programlar ve betikler ek olarak gönderilemez.';
     }
   }
+  if (problem.code === 'mail.original_gone' || problem.code === 'mail.not_found') return originalGoneText(problem.code, original);
   if (problem.status === 401) return 'Oturumun sona erdi. Sayfayı yenileyip yeniden gir.';
   const known = CODE_TEXT[problem.code];
   if (known) return `${known}${later}`;
   if (problem.status === 403) return 'Bu adresten gönderme yetkin yok.';
   return `İleti gönderilemedi.${later}`;
+}
+
+/** What a reply or a forward answers: said "Yanıtlanan" or "İletilen" when it is gone. */
+export type OriginalKind = 'reply' | 'forward';
+
+/** The original of a reply or a forward is no longer there (409 mail.original_gone) or not the person's (404 mail.not_found). */
+export function originalGoneText(code: 'mail.original_gone' | 'mail.not_found', original: OriginalKind = 'reply'): string {
+  const which = original === 'forward' ? 'İletilen' : 'Yanıtlanan';
+  return code === 'mail.original_gone' ? `${which} ileti artık yok.` : `${which} ileti bulunamadı.`;
 }
 
 /** What the window says of a send's record while and after it goes. */

@@ -72,9 +72,14 @@ test("İlet carries the original's files; a reply closed before a word is writte
   await expect(pane(page).getByRole("heading", { name: SPONSOR, level: 2 })).toBeVisible();
   expect(await answerDrafts(page, PROFILES.yk.sub, "forward")).toHaveLength(0);
 
-  // r opens a reply, as in Gmail and Outlook; closed unwritten, it leaves nothing either.
+  // r opens a reply, as in Gmail and Outlook. A word written and taken back leaves no draft either,
+  // after the save's few seconds or on closing.
   await page.keyboard.press("r");
   await expect(pane(page).getByRole("heading", { name: "Yanıtla", level: 2 })).toBeVisible();
+  await page.keyboard.type("x");
+  await page.keyboard.press("Backspace");
+  await page.waitForTimeout(6500);
+  expect(await answerDrafts(page, PROFILES.yk.sub, "reply")).toHaveLength(0);
   await page.getByRole("button", { name: "Kapat" }).click();
   await expect(pane(page).getByRole("heading", { name: SPONSOR, level: 2 })).toBeVisible();
   expect(await answerDrafts(page, PROFILES.yk.sub, "reply")).toHaveLength(0);

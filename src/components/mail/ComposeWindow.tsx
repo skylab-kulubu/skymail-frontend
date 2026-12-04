@@ -27,6 +27,7 @@ import {
 } from '@/lib/drafts';
 import {
   keepsKey,
+  type OriginalKind,
   MAX_ATTACHMENTS,
   sendMessageOf,
   sendOutcome,
@@ -162,6 +163,11 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
   const filesRef = useRef<Item[]>(files);
   const draftsOff = useRef(false);
   const answering = start.kind === 'answer' ? { messageId: start.messageId, mode: start.mode } : null;
+  // What a reply or a forward answers, for "Yanıtlanan/İletilen ileti artık yok".
+  const original: OriginalKind | undefined =
+    start.kind === 'answer' ? (start.mode === 'forward' ? 'forward' : 'reply') : start.kind === 'draft' && start.draft.kind !== 'new' ? (start.draft.kind === 'forward' ? 'forward' : 'reply') : undefined;
+  /** The save that went with the page as it was left (pagehide): the revision it changed and what it said. */
+  const leftWith = useRef<{ revision: number; fields: DraftFields } | null>(null);
   const conflictRef = useRef(false);
   const touched = useRef(false);
   const blocked = useRef(false);
@@ -195,7 +201,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
       const shown = defaults.status === 200 ? composeDefaultsFrom(defaults.body) : null;
       if (cancelled) return;
       if (!shown) {
-        setOpenFailure(draftProblemText(sendProblemFrom(defaults.status, defaults.body).code, defaults.status));
+        setOpenFailure(draftProblemText(sendProblemFrom(defaults.status, defaults.body).code, defaults.status, original));
         return;
       }
       setInitial({ from: start.from ?? shown.from, to: recipients(shown.to), cc: recipients(shown.cc), subject: shown.subject });
@@ -224,32 +230,53 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Leaving the page (closing the tab, going elsewhere): what is not saved yet goes in a request that outlives the page.
+  // Leaving the page (closing the tab, going elsewhere): what is not saved yet goes in a request that
+  // outlives the page. Only to a draft that is there: a new one made so could not be found again on return.
   useEffect(() => {
     const hide = () => {
-      if (record || !touched.current || draftsOff.current || blocked.current || !latest.current) return;
+      if (record || !touched.current || draftsOff.current || blocked.current || !latest.current || !draft.current) return;
       const fields = draftFieldsOf(latest.current);
-      if (draft.current) {
-        const change = saved.current ? draftSaveRequest(saved.current, fields, draft.current.revision) : null;
-        if (change) keepalive('PATCH', paths.draft(draft.current.id), change);
-      } else if (hasContent(fields)) {
-        keepalive('POST', paths.drafts, newRequest(fields));
-      }
+      const change = saved.current ? draftSaveRequest(saved.current, fields, draft.current.revision) : null;
+      if (!change) return;
+      leftWith.current = { revision: draft.current.revision, fields };
+      keepalive('PATCH', paths.draft(draft.current.id), change);
+    };
+    // Back from the browser's page cache: the draft is read again, so the window does not save from an old revision.
+    const show = (event: PageTransitionEvent) => {
+      if (!event.persisted || !draft.current) return;
+      const left = leftWith.current;
+      leftWith.current = null;
+      void enqueue(async () => {
+        if (!draft.current) return;
+        const answer = await request('GET', paths.draft(draft.current.id));
+        const fresh = answer.status === 200 ? draftFrom(answer.body) : null;
+        if (!fresh) {
+          refusedDraft(answer);
+          return;
+        }
+        if (fresh.revision === draft.current.revision) return;
+        if (left && fresh.revision === left.revision + 1) {
+          // The save made as the page was left went through: it is this window's own.
+          draft.current = { id: fresh.id, revision: fresh.revision };
+          saved.current = left.fields;
+          afterSave(left.fields);
+          return;
+        }
+        // Saved elsewhere meanwhile: the person chooses, as with any other window's change.
+        blocked.current = true;
+        conflictRef.current = true;
+        stopTimer();
+        setConflict({ revision: fresh.revision });
+      });
     };
     window.addEventListener('pagehide', hide);
-    return () => window.removeEventListener('pagehide', hide);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [record]);
-
-  // Leaving with a change not saved yet asks first.
-  useEffect(() => {
-    const leave = (event: BeforeUnloadEvent) => {
-      if (record || !latest.current) return;
-      const unsaved = draftsOff.current || !saved.current || draftSaveRequest(saved.current, draftFieldsOf(latest.current), 1) !== null;
-      if (touched.current && unsaved) event.preventDefault();
+    window.addEventListener('pageshow', show);
+    return () => {
+      window.removeEventListener('pagehide', hide);
+      window.removeEventListener('pageshow', show);
     };
-    window.addEventListener('beforeunload', leave);
-    return () => window.removeEventListener('beforeunload', leave);
+    // The handlers read refs; the queue keeps their order with the saves.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [record]);
 
   useEffect(() => {
@@ -320,6 +347,9 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     };
   };
 
+  /** Whether the window's text is worth a draft: something written (for a reply or a forward, in the text itself). */
+  const worthKeeping = (composed: ComposerDraft) => hasContent(draftFieldsOf(composed)) && (!answering || textWritten(composed));
+
   /** Saves the text in a few seconds, unless a save is already waiting. */
   const scheduleSave = (delay = SAVE_EVERY_MS) => {
     if (draftsOff.current || blocked.current || timer.current || closed.current) return;
@@ -364,7 +394,8 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     const fields = draftFieldsOf(latest.current);
     let answer: Answer;
     if (!draft.current) {
-      if (!make && !hasContent(fields)) return false;
+      // A reply's recipients and subject are given: its draft waits for a word of the person's own.
+      if (!make && !worthKeeping(latest.current)) return false;
       setSaveState('saving');
       answer = await request('POST', paths.drafts, { json: newRequest(fields) });
       const made = answer.status === 201 ? draftFrom(answer.body) : null;
@@ -405,7 +436,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
       if (refusedDraft(answer)) return false;
     }
     const problem = sendProblemFrom(answer.status, answer.body);
-    markSaved(draftProblemText(problem.code, answer.status));
+    markSaved(draftProblemText(problem.code, answer.status, original));
     if (problem.code === 'mail.draft_busy' || answer.status === 429 || answer.status === 0 || answer.status >= 500) {
       // Passing: the next try comes by itself.
       scheduleSave(problem.code === 'mail.draft_busy' || answer.status === 429 ? waitOf(answer) * 1000 : SAVE_EVERY_MS * 2);
@@ -574,7 +605,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
         setSettled(false);
         return;
       case 'retry':
-        setFeedback({ text: sendProblemText(outcome.problem, names, outcome.waitSeconds), retry: { at: Date.now() + outcome.waitSeconds * 1000 } });
+        setFeedback({ text: sendProblemText(outcome.problem, names, outcome.waitSeconds, original), retry: { at: Date.now() + outcome.waitSeconds * 1000 } });
         setNow(Date.now());
         return;
       case 'noAnswer':
@@ -592,7 +623,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     if (typeof blockedIndex === 'number') {
       setFiles((current) => current.map((item, index) => (index === blockedIndex ? { ...item, status: 'error', error: 'Bu tür dosya gönderilemez.' } : item)));
     }
-    setFeedback({ text: sendProblemText(problem, names, waitSeconds) });
+    setFeedback({ text: sendProblemText(problem, names, waitSeconds, original) });
   };
 
   const send = (composed: ComposerDraft) => {
@@ -634,7 +665,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     stopTimer();
     void enqueue(async () => {
       // Nothing written: nothing to keep (a reply opened and left makes no draft).
-      if (!draft.current && (!touched.current || !latest.current || !hasContent(draftFieldsOf(latest.current)) || (answering && !textWritten(latest.current)))) {
+      if (!draft.current && (!touched.current || !latest.current || !worthKeeping(latest.current))) {
         onClose();
         return;
       }

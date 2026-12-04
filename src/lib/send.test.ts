@@ -161,7 +161,9 @@ describe('what the window says', () => {
   });
 
   it("a reply's and a draft's refusals", () => {
-    assert.equal(text(409, { code: 'mail.original_gone' }), 'Yanıtlanan ileti artık kutuda değil.');
+    assert.equal(text(409, { code: 'mail.original_gone' }), 'Yanıtlanan ileti artık yok.');
+    assert.equal(sendProblemText(sendProblemFrom(409, { code: 'mail.original_gone' }), [], undefined, 'forward'), 'İletilen ileti artık yok.');
+    assert.equal(sendProblemText(sendProblemFrom(404, { code: 'mail.not_found' }), [], undefined, 'forward'), 'İletilen ileti bulunamadı.');
     assert.equal(text(409, { code: 'mail.draft_changed', params: { revision: 4 } }), 'Taslak başka bir pencerede değişti.');
     assert.equal(sendProblemFrom(409, { code: 'mail.draft_changed', params: { revision: 4 } }).params.revision, 4);
   });

@@ -73,7 +73,10 @@ export function QuotedMessage({ path }: QuotedMessageProps) {
               Önceki ileti okunamadı.
             </Notice>
           ) : (
-            <Skeleton className="h-24 w-full" aria-label="Önceki ileti yükleniyor" />
+            <div role="status">
+              <span className="sr-only">Önceki ileti yükleniyor</span>
+              <Skeleton className="h-24 w-full" />
+            </div>
           )
         ) : null}
       </div>
