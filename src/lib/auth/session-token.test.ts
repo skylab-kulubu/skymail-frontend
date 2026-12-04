@@ -12,6 +12,7 @@ import {
   REFRESH_ERROR,
   refreshIfExpiring,
   sessionFromToken,
+  sessionIdOf,
   tokenFromSignIn,
   type SessionToken,
 } from "./session-token";
@@ -31,7 +32,16 @@ describe("the sign-in", () => {
     assert.deepEqual(signedIn.roles, ["skymail:use", "skymail:manage"]);
     assert.equal(signedIn.subject, "ayse");
     assert.equal(signedIn.expiresAt, 100_000);
+    assert.equal(tokenFromSignIn({ access_token: ACCESS }, { clientId: "skymail", profile: {}, now: () => 42 }).signedInAt, 42);
     assert.deepEqual(clientRoles("not a jwt", "skymail"), []);
+  });
+});
+
+describe("the Keycloak session", () => {
+  it("is read from the access token's sid", () => {
+    assert.equal(sessionIdOf(jwt({ sid: "kc-1" })), "kc-1");
+    assert.equal(sessionIdOf(ACCESS), null);
+    assert.equal(sessionIdOf("not a jwt"), null);
   });
 });
 

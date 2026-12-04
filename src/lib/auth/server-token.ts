@@ -1,6 +1,7 @@
 import "server-only";
 import { headers } from "next/headers";
 import { getToken } from "next-auth/jwt";
+import { endedSessions } from "@/lib/auth/backchannel-logout";
 import { refreshIfExpiring, type SessionToken } from "@/lib/auth/session-token";
 import { keycloakSettings, sessionCookieName } from "@/lib/runtime-config";
 
@@ -13,7 +14,8 @@ import { keycloakSettings, sessionCookieName } from "@/lib/runtime-config";
  * So the token read here is refreshed again when it is expiring, through the
  * same refresh store (session-token.ts), which hands every read the result of
  * one refresh per refresh token. A token Keycloak refused to refresh comes back
- * with `error` set; the caller sends the person to sign in again.
+ * with `error` set; the caller sends the person to sign in again. A session
+ * Keycloak ended (back-channel logout, backchannel-logout.ts) is no session.
  */
 export async function sessionToken({ refresh = true }: { refresh?: boolean } = {}): Promise<Partial<SessionToken> | null> {
   const cookieName = sessionCookieName();
@@ -24,6 +26,7 @@ export async function sessionToken({ refresh = true }: { refresh?: boolean } = {
     salt: cookieName,
     secureCookie: cookieName.startsWith("__Host-"),
   })) as SessionToken | null;
+  if (token && endedSessions().ended(token, Date.now())) return null;
   if (!token || !refresh || !token.accessToken) return token;
   const { issuer, clientId, clientSecret } = keycloakSettings();
   return refreshIfExpiring(token, { issuer, clientId, clientSecret });
