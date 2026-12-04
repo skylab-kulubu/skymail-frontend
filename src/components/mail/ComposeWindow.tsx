@@ -625,7 +625,13 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     // The quote is the draft send's: without it the message may still go.
     const quoteInTheWay = quoteOn && draft.current !== null && (problem.code === 'mail.original_gone' || problem.code === 'mail.too_large');
     if (quoteInTheWay) {
-      setFeedback({ text: problem.code === 'mail.original_gone' ? 'Asıl ileti artık yok.' : 'Alıntıyla birlikte ileti 25 MB’ı aşıyor.', withoutQuote: true });
+      const text =
+        problem.code === 'mail.original_gone'
+          ? 'Asıl ileti artık yok.'
+          : problem.params.part === 'body'
+            ? 'Alıntıyla birlikte ileti metni çok büyük.'
+            : 'Alıntıyla birlikte ileti 25 MB’ı aşıyor.';
+      setFeedback({ text, withoutQuote: true });
       return;
     }
     const blockedIndex = problem.code === 'mail.attachment_blocked' ? problem.params.index : undefined;

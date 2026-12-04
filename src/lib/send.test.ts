@@ -166,6 +166,7 @@ describe('what the window says', () => {
     assert.equal(sendProblemText(sendProblemFrom(404, { code: 'mail.not_found' }), [], undefined, 'forward'), 'İletilen ileti bulunamadı.');
     assert.equal(text(409, { code: 'mail.draft_changed', params: { revision: 4 } }), 'Taslak başka bir pencerede değişti.');
     assert.equal(sendProblemFrom(409, { code: 'mail.draft_changed', params: { revision: 4 } }).params.revision, 4);
+    assert.equal(sendProblemFrom(413, { code: 'mail.too_large', params: { part: 'body' } }).params.part, 'body');
   });
 
   it("Exchange refusing the address, a blocked file by name, the session's end", () => {

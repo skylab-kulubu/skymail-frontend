@@ -47,7 +47,7 @@ export function sendRecordFrom(value: unknown): SendRecord | null {
 }
 
 /** The params a refusal may carry that the window reads. */
-const PARAMS = ['send_id', 'attempts', 'retryable', 'limit', 'max', 'retry_after', 'index', 'limit_bytes', 'revision', 'attachment_id'] as const;
+const PARAMS = ['send_id', 'attempts', 'retryable', 'limit', 'max', 'retry_after', 'index', 'limit_bytes', 'revision', 'attachment_id', 'part'] as const;
 
 /**
  * A refusal out of the backend's problem body: its code and the params the

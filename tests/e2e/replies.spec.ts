@@ -88,6 +88,7 @@ test("İlet carries the original's files; a reply closed before a word is writte
 for (const [subject, said] of [
   ["e2e: asıl yok", "Asıl ileti artık yok."],
   ["e2e: büyük", "Alıntıyla birlikte ileti 25 MB’ı aşıyor."],
+  ["e2e: büyük metin", "Alıntıyla birlikte ileti metni çok büyük."],
 ] as const) {
   test(`a send refused for its quote (${said}) goes without it on request`, async ({ page, signIn }) => {
     await signIn("dkHolder");
