@@ -28,7 +28,7 @@ test("the person's signature is saved and goes under a new message's text", asyn
   await expect(page.getByRole("textbox", { name: "İmza" })).toContainText("Kağan Kıvanç");
 });
 
-test("YK edits info@'s signature too; the notification setting is not offered yet", async ({ page, signIn }) => {
+test("YK edits info@'s signature too; the notification setting is not offered yet; DK without an address has no settings", async ({ page, signIn, context }) => {
   await signIn("yk");
   await page.goto("/settings");
   await expect(page.getByRole("heading", { name: "İmza", exact: true })).toBeVisible();
@@ -38,9 +38,8 @@ test("YK edits info@'s signature too; the notification setting is not offered ye
   await page.getByRole("button", { name: "Kaydet" }).last().click();
   await expect.poll(async () => (await signatureLog(page)).filter((change) => change.sub === "team").at(-1)?.html ?? "").toContain("SKY LAB Yönetim Kurulu");
   await expect(page.getByText(/Bildirim/)).toHaveCount(0);
-});
 
-test("DK without an address has no settings", async ({ page, signIn }) => {
+  await context.clearCookies();
   await signIn("dk");
   await page.goto("/settings");
   await expect(page.getByRole("heading", { name: "Bu sayfayı açma yetkin yok." })).toBeVisible();

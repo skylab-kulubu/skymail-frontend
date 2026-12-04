@@ -16,7 +16,9 @@
  */
 import type { NextFetchEvent, NextRequest } from "next/server";
 import { NextResponse } from "next/server";
+import { decode } from "next-auth/jwt";
 import { auth } from "@/auth";
+import { isDocumentRequest, keptSetCookies, type SessionFingerprint } from "@/lib/auth/session-cookie-writes";
 import { isMalformedPath } from "@/lib/mail-routes";
 import {
   contentSecurityPolicy,
@@ -26,6 +28,7 @@ import {
   cspMode,
   newNonce,
 } from "@/lib/content-security-policy";
+import { sessionCookieName } from "@/lib/settings";
 
 type Proxy = (request: NextRequest, event: NextFetchEvent) => Promise<Response>;
 
@@ -61,10 +64,47 @@ function withContentSecurityPolicy(request: NextRequest): Response {
 // reject as a proxy; resolved once here, it is called for every request.
 const sessionThenPolicy = Promise.resolve(auth(withContentSecurityPolicy) as unknown as Proxy | Promise<Proxy>);
 
+/** The session a session cookie's value holds, as much of it as tells two apart; null when it cannot be read. */
+async function readSession(value: string): Promise<SessionFingerprint | null> {
+  const name = sessionCookieName();
+  try {
+    const token = await decode({ token: value, secret: process.env.AUTH_SECRET ?? "", salt: name });
+    return token ? { accessToken: token.accessToken, refreshToken: token.refreshToken, error: token.error } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A background request's answer (a prefetch, a server action, an RSC fetch)
+ * writes the session cookie only when the session changed
+ * (src/lib/auth/session-cookie-writes.ts): one that answers after "Çıkış yap"
+ * must not put the old session back.
+ */
+async function quietSessionWrites(request: NextRequest, response: Response): Promise<Response> {
+  if (isDocumentRequest(request.headers)) return response;
+  const lines = response.headers.getSetCookie();
+  if (lines.length === 0) return response;
+  const name = sessionCookieName();
+  const kept = await keptSetCookies(lines, name, request.cookies.get(name)?.value, readSession);
+  if (kept.length === lines.length) return response;
+  try {
+    response.headers.delete("set-cookie");
+    for (const line of kept) response.headers.append("set-cookie", line);
+    return response;
+  } catch {
+    // A response whose headers cannot change (Response.redirect): the same answer, made again.
+    const headers = new Headers(response.headers);
+    headers.delete("set-cookie");
+    for (const line of kept) headers.append("set-cookie", line);
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  }
+}
+
 export async function proxy(request: NextRequest, event: NextFetchEvent): Promise<Response> {
   // A path that is not valid percent-encoding: Next.js would answer it with a bare 500.
   if (isMalformedPath(request.nextUrl.pathname)) return new NextResponse(null, { status: 400 });
-  return (await sessionThenPolicy)(request, event);
+  return quietSessionWrites(request, await (await sessionThenPolicy)(request, event));
 }
 
 export const config = {
