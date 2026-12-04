@@ -7,13 +7,17 @@ import {
   addressRecordsFrom,
   addressSummary,
   ERASED_OWNER,
+  exchangeAuto,
   filterAddresses,
   exchangeText,
   isClubAddress,
+  isFree,
   planFileName,
   reassignmentsByAddress,
   reassignmentsFrom,
   reassignmentText,
+  removalDoneText,
+  removalText,
 } from './address-admin';
 
 const A = '4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12';
@@ -63,7 +67,7 @@ describe('Adresler', () => {
     assert.deepEqual(addressActions(by('ayse.yilmaz@yildizskylab.com'), records), ['release']);
     assert.deepEqual(addressActions(by('ali.veli@yildizskylab.com'), records), ['answerRelease', 'answerKeep']);
     assert.deepEqual(addressActions(by('eski.uye@yildizskylab.com'), records), ['giveBack', 'reassign', 'requestRemoval']);
-    assert.deepEqual(addressActions(by('silinen@yildizskylab.com'), records), ['confirmRemoved']);
+    assert.deepEqual(addressActions(by('silinen@yildizskylab.com'), records), ['giveTo', 'confirmRemoved']);
     // The person holds another address now: their old one is not given back, their mail is still theirs.
     const again = addressRecordsFrom([...rows, { address: 'eski.yeni@yildizskylab.com', owner_sub: C, state: 'active' }]);
     assert.deepEqual(addressActions(again.find((r) => r.address === 'eski.uye@yildizskylab.com')!, again), ['requestRemoval']);
@@ -132,8 +136,45 @@ describe('Adresler', () => {
     // Active, or done: nothing to say, nothing to send again.
     assert.equal(exchangeText(by('etkin@yildizskylab.com')), null);
     assert.equal(addressActions(by('etkin@yildizskylab.com'), auto).includes('retryExchange'), false);
-    assert.equal(by('tamam@yildizskylab.com').exchange, null);
+    assert.deepEqual(by('tamam@yildizskylab.com').exchange, { state: 'done' });
+    assert.equal(exchangeText(by('tamam@yildizskylab.com')), null);
+    assert.equal(addressActions(by('tamam@yildizskylab.com'), auto).includes('retryExchange'), false);
     assert.equal(addressFailureText({ ok: false, status: 409, code: 'address.exchange_in_progress' }), 'Adresin Exchange komutu yolda; sonucunu bekle.');
+  });
+
+  it('knows the Exchange worker is on from any row that carries a command', () => {
+    // skymail-backend fills exchange only with EXCHANGE_ALIAS_MODE=auto.
+    assert.equal(exchangeAuto(records), false);
+    assert.equal(exchangeAuto([]), false);
+    const done = addressRecordsFrom([...rows, { address: 'tamam@yildizskylab.com', owner_sub: A, state: 'active', exchange: { state: 'succeeded', reason: null } }]);
+    assert.equal(exchangeAuto(done), true);
+    // Asking an alias off: a plan line by hand, a command to the worker in auto mode.
+    assert.equal(removalText(false), 'Adres Exchange planına kaldırılacak olarak yazılır.');
+    assert.equal(removalText(true), 'Kaldırma isteği Exchange işçisine gönderilir.');
+    assert.equal(removalDoneText('bos@yildizskylab.com', false), 'bos@yildizskylab.com Exchange planına kaldırılacak olarak yazıldı.');
+    assert.equal(removalDoneText('bos@yildizskylab.com', true), 'bos@yildizskylab.com Exchange işçisine gönderildi.');
+  });
+
+  it('offers a free address to someone new: quarantine over, or removed with none running', () => {
+    const now = new Date('2026-12-05T12:00:00Z');
+    const free = addressRecordsFrom([
+      { address: 'bos@yildizskylab.com', owner_sub: A, owner_name: 'Ayşe Yılmaz', state: 'available', released_at: '2025-11-01T10:00:00Z', quarantine_until: '2026-11-01T10:00:00Z' },
+      { address: 'gitti@yildizskylab.com', owner_sub: ERASED_OWNER, state: 'removed', quarantine_until: '2026-12-01T00:00:00Z' },
+      { address: 'karantina@yildizskylab.com', owner_sub: B, state: 'removed', quarantine_until: '2027-06-01T00:00:00Z' },
+      { address: 'yeni.bos@yildizskylab.com', owner_sub: ERASED_OWNER, state: 'removed' },
+      { address: 'birakildi@yildizskylab.com', owner_sub: C, state: 'released', quarantine_until: '2026-12-01T00:00:00Z' },
+      { address: 'ayse.yeni@yildizskylab.com', owner_sub: A, state: 'active' },
+    ]);
+    const by = (address: string) => free.find((r) => r.address === address)!;
+    assert.deepEqual(addressActions(by('bos@yildizskylab.com'), free, [], now), ['giveTo', 'requestRemoval']);
+    assert.deepEqual(addressActions(by('gitti@yildizskylab.com'), free, [], now), ['giveTo']);
+    assert.deepEqual(addressActions(by('yeni.bos@yildizskylab.com'), free, [], now), ['giveTo']);
+    // Quarantine still running: only the person who had it may have it back.
+    assert.deepEqual(addressActions(by('karantina@yildizskylab.com'), free, [], now), ['giveBack', 'reassign']);
+    assert.equal(isFree(by('karantina@yildizskylab.com'), new Date('2027-06-01T00:00:00Z')), true);
+    // Released waits for the backend to make it available.
+    assert.equal(isFree(by('birakildi@yildizskylab.com'), now), false);
+    assert.equal(isFree(by('ayse.yeni@yildizskylab.com'), now), false);
   });
 
   it("names the plan's file after Istanbul's day", () => {

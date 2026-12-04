@@ -20,6 +20,7 @@ import { draftFrom, draftListFrom, draftSummary, type Draft } from '@/lib/drafts
 import { backendDraftsPath, backendListPath, PAGE_SIZE, type MailQuery } from '@/lib/mail-query';
 import { backendUrl } from '@/lib/runtime-config';
 import { signatureHtml, signaturesByAddress } from '@/lib/signatures';
+import { assigneesFrom, type Assignee } from '@/lib/team-assign';
 
 /**
  * The mail views from skymail-backend: "Benim postalarım" (ticket 14) under
@@ -167,18 +168,14 @@ export const loadTeamCounts = cache(async (): Promise<BackendCounts | null> => {
 
 /**
  * Whom a message of the team box may be given to (Ata): the active club
- * addresses (GET /v1/addresses?state=active), by address. YK only; empty
- * when they cannot be read.
+ * addresses with their owners' names (GET /v1/addresses?state=active). YK
+ * only; empty when they cannot be read.
  */
-export async function loadAssignable(): Promise<string[]> {
+export async function loadAssignable(): Promise<Assignee[]> {
   const access = await pageAccess();
   if (!access || !can(access, 'teamWrite')) return [];
   const result = await call<unknown>('/v1/addresses?state=active');
-  if (!result.ok || !Array.isArray(result.data)) return [];
-  return result.data
-    .filter((row): row is { address: string; state: string } => Boolean(row) && typeof row.address === 'string' && row.state === 'active')
-    .map((row) => row.address)
-    .sort((a, b) => a.localeCompare(b, 'tr'));
+  return result.ok ? assigneesFrom(result.data) : [];
 }
 
 /**

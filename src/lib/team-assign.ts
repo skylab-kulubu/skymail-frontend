@@ -23,6 +23,33 @@ export const MAX_ASSIGNEES = 50;
 
 const ADDRESS = /^[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,190}$/;
 
+/** Someone a message may be given to: an active club address and its owner's name, when core gives one. */
+export type Assignee = Readonly<{ address: string; name: string | null }>;
+
+/** The active rows of GET /v1/addresses?state=active as Ata offers them, by name (then address); anything else is left out. */
+export function assigneesFrom(data: unknown): Assignee[] {
+  if (!Array.isArray(data)) return [];
+  const out: Assignee[] = [];
+  for (const row of data) {
+    if (!row || typeof row !== 'object') continue;
+    const { address, state, owner_name: ownerName } = row as Record<string, unknown>;
+    if (typeof address !== 'string' || !ADDRESS.test(address) || state !== 'active') continue;
+    out.push({ address, name: typeof ownerName === 'string' && ownerName.trim() ? ownerName.trim() : null });
+  }
+  return out.sort((a, b) => (a.name ?? a.address).localeCompare(b.name ?? b.address, 'tr') || a.address.localeCompare(b.address, 'tr'));
+}
+
+/**
+ * The window's choices: "Ad Soyad (adres)", so a person is found by name or
+ * address. An assignee whose address is no longer active stays listed by
+ * address alone, so it can be taken off.
+ */
+export function assigneeItems(people: readonly Assignee[], current: readonly string[]): { value: string; label: string }[] {
+  const items = people.map(({ address, name }) => ({ value: address, label: name ? `${name} (${address})` : address }));
+  for (const address of current) if (!people.some((p) => p.address === address)) items.push({ value: address, label: address });
+  return items;
+}
+
 /** The addresses a conversation's messages were given to, each once. */
 export function assigneesOf(messages: readonly Pick<MailMessage, 'assignedTo'>[]): string[] {
   const out: string[] = [];

@@ -48,6 +48,17 @@ const SCREENS: { name: string; profile: Profile | null; path: string; ready: (pa
       return dialog.getByText("Nokta ya da tire başta, sonda ya da yan yana olamaz.");
     },
   },
+  {
+    // The same window opened from a free row: its address already in the field.
+    name: "Adresler: Bu adresi ver",
+    profile: "yk",
+    path: "/addresses",
+    ready: (page) => page.getByRole("heading", { name: "Adresler", level: 1 }),
+    open: async (page) => {
+      await page.getByRole("list", { name: "Adresler" }).getByRole("listitem").filter({ hasText: "bos.adres@yildizskylab.com" }).getByRole("button", { name: "Bu adresi ver" }).click();
+      return page.getByRole("dialog", { name: "Adres ver" }).getByRole("textbox", { name: "Adres" });
+    },
+  },
   { name: "Ayarlar", profile: "yk", path: "/settings", ready: (page) => page.getByRole("heading", { name: "Ayarlar" }) },
   { name: "Kişi listesi", profile: "dk", path: "/people", ready: (page) => page.getByRole("region", { name: "Kişiler" }).getByRole("link").first() },
   {

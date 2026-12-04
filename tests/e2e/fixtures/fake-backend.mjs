@@ -59,6 +59,10 @@ const ADDRESSES = [
   { e2eOnly: true, address: "ece.kaya@yildizskylab.com", owner_sub: "2e3f4a5b-6c7d-4e8f-9a0b-1c2d3e4f5a6b", owner_name: "Ece Kaya", state: "pending", assigned_at: "2026-12-04T08:00:00Z", in_yk: true },
   { e2eOnly: true, address: "ayrilan.uye@yildizskylab.com", owner_sub: "3f4a5b6c-7d8e-4f9a-0b1c-2d3e4f5a6b7c", owner_name: "Tuna Ersoy", state: "released", released_at: "2026-12-01T10:00:00Z", quarantine_until: "2027-12-01T10:00:00Z" },
   { e2eOnly: true, address: "eski.sayman@yildizskylab.com", owner_sub: "00000000-0000-4000-8000-000000000000", state: "available", released_at: "2025-11-01T10:00:00Z", removal_requested_at: "2026-12-02T10:00:00Z", removal_requested_by: "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12" },
+  // Quarantine over: anyone may have it ("Bu adresi ver"); asked off Exchange first in auto mode.
+  { e2eOnly: true, address: "eski.baskan@yildizskylab.com", owner_sub: "9c8d7e6f-5a4b-4c3d-8e2f-1a0b9c8d7e6f", owner_name: "Oya Kurt", state: "available", released_at: "2025-10-01T10:00:00Z", quarantine_until: "2026-10-01T10:00:00Z" },
+  // Removed, its owner erased, no quarantine: free for anyone; no test changes it (accessibility.spec opens its window).
+  { e2eOnly: true, address: "bos.adres@yildizskylab.com", owner_sub: "00000000-0000-4000-8000-000000000000", state: "removed", released_at: "2025-06-01T10:00:00Z", removal_requested_at: "2025-06-02T10:00:00Z", removed_at: "2025-06-03T10:00:00Z" },
   // Auto mode: the Exchange worker could not add the alias (exchange-retry sends it again).
   { e2eOnly: true, address: "mert.demir@yildizskylab.com", owner_sub: "6b7c8d9e-0f1a-4b2c-8d3e-4f5a6b7c8d9e", owner_name: "Mert Demir", state: "pending", assigned_at: "2026-12-04T09:00:00Z", in_yk: true, exchange: { state: "failed", reason: "address_in_use" } },
 ];
@@ -228,7 +232,16 @@ function addressChange(req, res, url) {
       if (row.state === "pending" || row.state === "active") return problem(409, "address.taken");
       if (ADDRESSES.some((a) => a.owner_sub === body.owner_sub && (a.state === "active" || a.state === "pending"))) return problem(409, "address.owner_has_address");
       if (row.state === "released" && row.owner_sub !== body.owner_sub) return problem(409, "address.quarantined");
-      Object.assign(row, { owner_sub: body.owner_sub, state: row.state === "removed" ? "pending" : "active", released_at: undefined, quarantine_until: undefined });
+      // As skymail-backend: pending again when the alias may be off Exchange (removed, or asked off).
+      const member = MEMBERS.find((m) => m.sub === body.owner_sub);
+      Object.assign(row, {
+        owner_sub: body.owner_sub,
+        ...(member ? { owner_name: `${member.given_name} ${member.family_name}` } : {}),
+        state: row.state === "removed" || row.removal_requested_at ? "pending" : "active",
+        released_at: undefined,
+        quarantine_until: undefined,
+        removal_requested_at: undefined,
+      });
       return done(row, "assign");
     }
     const m = /^\/v1\/addresses\/([^/]+)(?:\/(confirm-exchange|release|release-question|request-removal|confirm-removed|exchange-retry))?$/.exec(url.pathname);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { assigneesOf, assignFailureText, assignmentPlan, validCall } from './team-assign';
+import { assigneeItems, assigneesFrom, assigneesOf, assignFailureText, assignmentPlan, validCall } from './team-assign';
 
 const ALI = 'ali.veli@yildizskylab.com';
 const AYSE = 'ayse.yilmaz@yildizskylab.com';
@@ -41,5 +41,29 @@ describe('Ata in the team box', () => {
     assert.equal(assignFailureText({ ok: false, status: 409, code: 'mail.assignee_not_active', address: ALI }), `${ALI} etkin bir adres değil.`);
     assert.equal(assignFailureText({ ok: false, status: 403 }), 'Bu işlem için yetkin yok.');
     assert.equal(assignFailureText({ ok: false, status: 502 }), 'Atama kaydedilemedi. Yeniden dene.');
+  });
+
+  it('offers the active addresses by their owners\' names, keeping a former assignee by address', () => {
+    const people = assigneesFrom([
+      { address: KAGAN, state: 'active', owner_name: 'Kağan Kıvanç' },
+      { address: ALI, state: 'active', owner_name: null },
+      { address: AYSE, state: 'active', owner_name: ' Ayşe Yılmaz ' },
+      { address: 'birakti@yildizskylab.com', state: 'released', owner_name: 'Eski Üye' },
+      { address: 'Bad Address', state: 'active' },
+      null,
+    ]);
+    // By name, an owner with none by address.
+    assert.deepEqual(people, [
+      { address: ALI, name: null },
+      { address: AYSE, name: 'Ayşe Yılmaz' },
+      { address: KAGAN, name: 'Kağan Kıvanç' },
+    ]);
+    assert.deepEqual(assigneesFrom({}), []);
+    assert.deepEqual(assigneeItems(people, [ALI, 'eski@yildizskylab.com']), [
+      { value: ALI, label: ALI },
+      { value: AYSE, label: `Ayşe Yılmaz (${AYSE})` },
+      { value: KAGAN, label: `Kağan Kıvanç (${KAGAN})` },
+      { value: 'eski@yildizskylab.com', label: 'eski@yildizskylab.com' },
+    ]);
   });
 });
