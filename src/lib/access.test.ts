@@ -23,8 +23,8 @@ describe('the capability list', () => {
     assert.equal(can(ykWithoutAddress, 'teamWrite'), true);
   });
 
-  it('gives YK without an address no "Yeni posta" until info@ sending is there (ticket 18)', () => {
-    assert.equal(can(ykWithoutAddress, 'compose'), false);
+  it('gives YK without an address "Yeni posta" as info@ (tickets 18, 25)', () => {
+    assert.equal(can(ykWithoutAddress, 'compose'), true);
     assert.equal(can(ykWithoutAddress, 'settings'), true);
   });
 

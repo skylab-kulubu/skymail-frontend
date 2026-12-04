@@ -73,4 +73,8 @@ export type MailMessage = Readonly<{
   hasAttachments?: boolean;
   /** The person emptied the trash over it; only DK still sees it (SPEC §6.4). */
   hidden?: boolean;
+  /** The team box: why the message is there (SPEC §8). */
+  hint?: TeamHint;
+  /** The team box: the addresses it was given to. */
+  assignedTo?: readonly string[];
 }>;

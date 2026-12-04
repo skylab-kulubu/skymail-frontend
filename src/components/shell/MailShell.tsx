@@ -40,12 +40,26 @@ type ShellProps = Readonly<{
   accountUrl?: string;
   /** Unread conversations per view of the person's own box (GET /v1/me/counts); null when unknown. */
   counts?: ViewCounts | null;
+  /** Unread conversations per view of the team box (GET /v1/team/counts); null when unknown. */
+  teamCounts?: ViewCounts | null;
   children: ReactNode;
 }>;
 
 const boxHref = (box: MailBox, view: MailView) => viewHref({ kind: box }, view);
 
-function ShellSidebar({ access, people, location, counts }: { access: Access; people: readonly Person[] | null; location: MailLocation | null; counts: ViewCounts | null }) {
+function ShellSidebar({
+  access,
+  people,
+  location,
+  counts,
+  teamCounts,
+}: {
+  access: Access;
+  people: readonly Person[] | null;
+  location: MailLocation | null;
+  counts: ViewCounts | null;
+  teamCounts: ViewCounts | null;
+}) {
   const scope = location?.page === 'view' ? location.scope : null;
   const active = location?.page === 'view' && scope && scope.kind !== 'person' ? { box: scope.kind, view: location.view } : undefined;
   const person = scope?.kind === 'person' ? scope.sub : null;
@@ -78,7 +92,7 @@ function ShellSidebar({ access, people, location, counts }: { access: Access; pe
             ) : null}
           </SidebarSection>
         ) : null}
-        {can(access, 'teamRead') ? <MailFolderNav boxes={{ team: {} }} active={active} hrefFor={boxHref} /> : null}
+        {can(access, 'teamRead') ? <MailFolderNav boxes={{ team: teamCounts ?? {} }} active={active} hrefFor={boxHref} /> : null}
         {can(access, 'addresses') || can(access, 'settings') ? (
           <SidebarSection>
             {can(access, 'addresses') ? <SidebarItem href="/addresses" label="Adresler" icon={AtSign} active={location?.page === 'addresses'} /> : null}
@@ -121,7 +135,7 @@ function ComposeLink({ iconOnly = false }: { iconOnly?: boolean }) {
   );
 }
 
-export function MailShell({ access, user, people, accountUrl, counts = null, children }: ShellProps) {
+export function MailShell({ access, user, people, accountUrl, counts = null, teamCounts = null, children }: ShellProps) {
   const pathname = usePathname() || '/';
   const location = locate(pathname);
   const readOnly = isReadOnlyPlace(location, access);
@@ -131,7 +145,7 @@ export function MailShell({ access, user, people, accountUrl, counts = null, chi
   return (
     <AppShell
       storageKey="skymail.sidebar-collapsed"
-      sidebar={<ShellSidebar access={access} people={people} location={location} counts={counts} />}
+      sidebar={<ShellSidebar access={access} people={people} location={location} counts={counts} teamCounts={teamCounts} />}
       header={
         <span className="flex min-w-0 items-center gap-2">
           <span className="truncate text-sm text-secondary-foreground">{locationTitle(location, people)}</span>

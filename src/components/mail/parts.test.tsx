@@ -123,13 +123,17 @@ describe('ReadingPane', () => {
     );
     assert.deepEqual(
       messageCommands({ box: 'team', starred: true, inTrash: true }).map((command) => command.action),
-      ['reply', 'replyAll', 'forward', 'restore', 'unstar', 'markUnread', 'assign'],
+      ['reply', 'assign', 'replyAll', 'forward', 'restore', 'unstar', 'markUnread'],
     );
     assert.deepEqual(
       messageCommands({ box: 'personal', starred: false, inArchive: true, replies: false }).map((command) => command.action),
       ['unarchive', 'trash', 'star', 'markUnread'],
     );
     assert.deepEqual(messageCommands({ box: 'team', starred: false, readOnly: true }), []);
+    assert.deepEqual(
+      messageCommands({ box: 'team', starred: false, replies: false, assigns: false }).map((command) => command.action),
+      ['archive', 'trash', 'star', 'markUnread'],
+    );
   });
 
   it('says when nothing is chosen', () => {

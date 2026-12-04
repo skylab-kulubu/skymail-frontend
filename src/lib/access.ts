@@ -55,9 +55,9 @@ export const CAPABILITIES = {
   /** "Adresler": YK. */
   addresses: (who: Who) => has(who, ROLE.manage),
   /**
-   * "Yeni posta": from one's own address, or as info@ for YK once sending as
-   * it is there (ticket 18, FEATURES.teamSend). Until then YK without an
-   * address gets no "Yeni posta" at all: it would lead nowhere.
+   * "Yeni posta": from one's own address, or as info@ for YK (ticket 18,
+   * FEATURES.teamSend). With the switch off YK without an address gets no
+   * "Yeni posta" at all: it would lead nowhere.
    */
   compose: (who: Who) => holdsAddress(who) || (FEATURES.teamSend && has(who, ROLE.manage)),
   /** "Ayarlar" (signature, notifications): whoever writes anywhere. */

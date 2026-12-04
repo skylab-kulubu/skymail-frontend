@@ -9,13 +9,19 @@
  * Writing is decided once, by the page (src/lib/access.ts canWrite): without
  * it no write control is drawn at all, no state is changed, and opening a
  * message marks nothing read (DK, SPEC §4).
+ *
+ * "info@ / Sahipsiz" (ticket 25) adds the filter of where a message came
+ * (Açık: info@ or nobody), why each one is there and whom it was given to,
+ * and for YK "Ata"; its state is the team's, one for all of YK.
  */
-import { AppShellFill, Button, ConfirmDialog, Notice, Pagination, SearchInput, StateCard, cn } from '@skylab-kulubu/skylcn-ui';
+import { AppShellFill, Button, ConfirmDialog, Notice, Pagination, SearchInput, SegmentedControl, StateCard, cn } from '@skylab-kulubu/skylcn-ui';
 import { CircleAlert, MailX, SearchX, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type FormEvent } from 'react';
-import type { AnswerMode, Draft } from '@/lib/drafts';
-import { EMPTY_QUERY, filterCount, mailHref, pageCount, type MailQuery } from '@/lib/mail-query';
+import { draftAsMessage, type AnswerMode, type Draft } from '@/lib/drafts';
+import { EMPTY_QUERY, filterCount, mailHref, pageCount, type MailQuery, type TeamSource } from '@/lib/mail-query';
+import { assigneesOf, type AssignmentPlan, type AssignOutcome } from '@/lib/team-assign';
+import { AssignDialog } from './AssignDialog';
 import { actionFailureText, type ActionOutcome, type StateAction } from '@/lib/mail-state';
 import { ComposeWindow } from './ComposeWindow';
 import { MailActiveFilters, MailFilterButton } from './MailFilters';
@@ -38,7 +44,19 @@ export type MailActions = Readonly<{
 /** What the writing window beside the list needs: the reader's box, whom they send as, their signatures. */
 export type MailboxCompose = Readonly<{ box: MailBox; fromOptions: readonly MailAddress[]; signatures: Readonly<Record<string, string>> }>;
 
+/** "Ata" in the team box (YK): the active addresses to choose from and the server action that saves the choice. */
+export type MailboxAssign = Readonly<{ addresses: readonly string[]; save: (plan: AssignmentPlan) => Promise<AssignOutcome> }>;
+
+/** The team box's filter of where a message came, as the toolbar offers it. */
+const SOURCE_OPTIONS = [
+  { value: 'all', label: 'Tümü' },
+  { value: 'info', label: 'info@' },
+  { value: 'unowned', label: 'Sahipsiz' },
+] as const;
+
 export type MailboxViewProps = Readonly<{
+  /** Whose view: "Benim postalarım" (one's own or, for DK, an address holder's) or "info@ / Sahipsiz". */
+  box?: MailBox;
   /** The view's name: the list's name and the empty state's. */
   label: string;
   view: MailView;
@@ -62,6 +80,8 @@ export type MailboxViewProps = Readonly<{
    * only with `actions`.
    */
   compose?: MailboxCompose;
+  /** "Ata" on the open conversation (the team box, YK); handed over only with `actions`. */
+  assign?: MailboxAssign;
   /** The drafts view: the draft the address names (`?draft=`), read by the server; null when there is none. */
   draft?: Draft | null;
   /** Why that draft could not be opened (an HTTP status); null when it opened. */
@@ -90,8 +110,24 @@ export function bulkActionsFor(view: MailView): BulkAction[] {
 /** Actions that take the conversation out of the view; the pane closes after them. */
 const LEAVES_VIEW: ReadonlySet<StateAction> = new Set(['archive', 'unarchive', 'trash', 'restore', 'unread']);
 
-export function MailboxView({ label, view, path, query, list, conversation, conversationFailure = null, actions, compose, draft = null, draftFailure = null, messagesPath }: MailboxViewProps) {
+export function MailboxView({
+  box = 'personal',
+  label,
+  view,
+  path,
+  query,
+  list,
+  conversation,
+  conversationFailure = null,
+  actions,
+  compose,
+  assign,
+  draft = null,
+  draftFailure = null,
+  messagesPath,
+}: MailboxViewProps) {
   const writable = actions !== undefined;
+  const [assigning, setAssigning] = useState(false);
   const drafts = view === 'drafts';
   // A reply or a forward being written beside the list; the list is read again when its window closes.
   const [answering, setAnswering] = useState<{ messageId: string; mode: AnswerMode } | null>(null);
@@ -190,6 +226,10 @@ export function MailboxView({ label, view, path, query, list, conversation, conv
 
   const onAction = async (action: MessageAction) => {
     if (!openId) return;
+    if (action === 'assign') {
+      if (assign && conversation) setAssigning(true);
+      return;
+    }
     if (action === 'reply' || action === 'replyAll' || action === 'forward') {
       answer(action === 'reply' ? 'reply' : action === 'replyAll' ? 'reply-all' : 'forward');
       return;
@@ -261,6 +301,9 @@ export function MailboxView({ label, view, path, query, list, conversation, conv
   };
 
   const searching = Boolean(query.q) || filterCount(query) > 0;
+  // Why the open conversation is in the team box and whom it was given to: its latest message's hint, every assignee.
+  const hint = box === 'team' ? messages?.at(-1)?.hint : undefined;
+  const assignedTo = box === 'team' && messages ? assigneesOf(messages) : undefined;
   const totalPages = list ? pageCount(list.total, list.pageSize) : 1;
   const subject = messages?.at(-1)?.subject;
 
@@ -280,6 +323,20 @@ export function MailboxView({ label, view, path, query, list, conversation, conv
       {drafts ? null : <MailFilterButton key={mailHref(path, { ...query, thread: undefined })} query={query} onApply={refine} />}
     </>
   );
+
+  // Açık in the team box: what came to info@, to nobody, or both (SPEC §6.4).
+  const sourceFilter =
+    box === 'team' && view === 'open' ? (
+      <div className="border-b border-border px-2 py-2">
+        <SegmentedControl
+          options={SOURCE_OPTIONS}
+          value={query.source ?? 'all'}
+          onValueChange={(value) => refine({ source: value === 'all' ? undefined : (value as TeamSource) })}
+          aria-label="Nereye geldi"
+          className="w-full"
+        />
+      </div>
+    ) : null;
 
   return (
     <AppShellFill className="gap-0 overflow-hidden rounded-lg border border-border bg-card md:flex-row">
@@ -304,7 +361,14 @@ export function MailboxView({ label, view, path, query, list, conversation, conv
               bulkActions={bulkActionsFor(view)}
               showRecipients={view === 'sent' || drafts}
               toolbar={toolbar}
-              belowToolbar={searching ? <MailActiveFilters query={query} onChange={refine} onClear={() => refine({ ...EMPTY_QUERY, q: undefined })} /> : null}
+              belowToolbar={
+                sourceFilter || searching ? (
+                  <>
+                    {sourceFilter}
+                    {searching ? <MailActiveFilters query={query} onChange={refine} onClear={() => refine({ ...EMPTY_QUERY, q: undefined, source: query.source })} /> : null}
+                  </>
+                ) : null
+              }
               emptyTitle={searching ? 'Eşleşen ileti yok' : 'Burada ileti yok'}
               emptyIcon={searching ? SearchX : undefined}
             />
@@ -328,6 +392,9 @@ export function MailboxView({ label, view, path, query, list, conversation, conv
             onClose={closeWindow}
             onChanged={changed}
           />
+        ) : drafts && openId && !writable && draft ? (
+          // DK reads the team's drafts and writes none of them.
+          <ReadingPane messages={[draftAsMessage(draft)]} subject={draft.subject} state={{ box, starred: false, readOnly: true }} onAction={() => undefined} onBack={close} />
         ) : drafts && openId ? (
           <div className="flex flex-col items-center gap-3 py-16">
             <StateCard icon={MailX} tone="warning" level={2} title={draftFailure === 404 || draftFailure === null ? 'Taslak bulunamadı.' : 'Taslak okunamadı.'} />
@@ -357,7 +424,17 @@ export function MailboxView({ label, view, path, query, list, conversation, conv
           <ReadingPane
             messages={messages}
             subject={subject}
-            state={{ box: 'personal', starred: starredOpen, readOnly: !writable, inTrash: view === 'trash', inArchive: view === 'archive', replies: compose !== undefined }}
+            state={{
+              box,
+              starred: starredOpen,
+              readOnly: !writable,
+              inTrash: view === 'trash',
+              inArchive: view === 'archive',
+              replies: compose !== undefined,
+              assigns: assign !== undefined,
+            }}
+            hint={hint}
+            assignedTo={assignedTo}
             onAction={(action) => void onAction(action)}
             onBack={close}
             renderBody={renderBody}
@@ -365,6 +442,20 @@ export function MailboxView({ label, view, path, query, list, conversation, conv
         )}
       </div>
       <ShortcutHelp open={help} onOpenChange={setHelp} />
+      {assign && conversation ? (
+        <AssignDialog
+          key={conversation.id}
+          open={assigning}
+          onOpenChange={setAssigning}
+          messages={conversation.messages}
+          addresses={assign.addresses}
+          onSave={async (plan) => {
+            const outcome = await assign.save(plan);
+            startTransition(() => router.refresh());
+            return outcome;
+          }}
+        />
+      ) : null}
       {actions && view === 'trash' ? (
         <ConfirmDialog
           open={emptying}

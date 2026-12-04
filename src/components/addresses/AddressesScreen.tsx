@@ -1,0 +1,300 @@
+'use client';
+
+import {
+  AppShellFill,
+  Badge,
+  Button,
+  Combobox,
+  ConfirmDialog,
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Field,
+  FilterPills,
+  Notice,
+  OverflowActions,
+  PageHeader,
+  SearchInput,
+  Stat,
+  StateCard,
+  type OverflowAction,
+} from '@skylab-kulubu/skylcn-ui';
+import { AtSign, CircleAlert, Download, SearchX } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { useMemo, useState, useTransition } from 'react';
+import { changeAddress, exchangePlan, reassignMail, revokeReassignment } from '@/lib/address-actions';
+import {
+  ACTION_LABEL,
+  ADDRESS_FILTERS,
+  addressActions,
+  addressDetail,
+  addressFailureText,
+  addressSummary,
+  filterAddresses,
+  planFileName,
+  STATE_LABEL,
+  SYNC_TEXT,
+  type AddressAction,
+  type AddressFilter,
+  type AddressOutcome,
+  type AddressRecord,
+} from '@/lib/address-admin';
+
+export type AddressesScreenProps = Readonly<{
+  /** GET /v1/addresses, by address; null when it could not be read. */
+  records: readonly AddressRecord[] | null;
+}>;
+
+/** The changes that ask first: they close someone's mail or take an assignment back. */
+const CONFIRM: Partial<Record<AddressAction, { title: string; description: string; destructive: boolean }>> = {
+  release: { title: 'Adres bırakılsın mı?', description: "Kişinin postası hemen kapanır; adres 12 ay kimseye verilmez.", destructive: true },
+  answerRelease: { title: 'Adres bırakılsın mı?', description: "Kişi YK'dan çıktı. Postası hemen kapanır; adres 12 ay kimseye verilmez.", destructive: true },
+  cancel: { title: 'Atama geri alınsın mı?', description: "Adres Exchange'e eklenmeden geri alınır.", destructive: true },
+};
+
+type Pending = { action: AddressAction; record: AddressRecord };
+
+/**
+ * "Adresler" (ticket 25; SPEC §5): every club address, with the strip of
+ * counts, filters and each row's next step: the alias added in Exchange,
+ * the address released or kept when its owner left YK, given back, asked
+ * off Exchange, and a leaver's mail given to a successor. YK's alone.
+ */
+export function AddressesScreen({ records }: AddressesScreenProps) {
+  const router = useRouter();
+  const [, startTransition] = useTransition();
+  const [filter, setFilter] = useState<AddressFilter>('all');
+  const [query, setQuery] = useState('');
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<Pending | null>(null);
+  const [reassigning, setReassigning] = useState<AddressRecord | null>(null);
+  const [reassigned, setReassigned] = useState<{ id: number; text: string } | null>(null);
+  const [downloading, setDownloading] = useState(false);
+
+  const all = useMemo(() => records ?? [], [records]);
+  const summary = addressSummary(all);
+  const shown = filterAddresses(all, filter, query);
+  const refresh = () => startTransition(() => router.refresh());
+
+  const fail = (outcome: Extract<AddressOutcome, { ok: false }>) => setFailure(addressFailureText(outcome));
+
+  const run = async ({ action, record }: Pending) => {
+    if (action === 'reassign') return;
+    setFailure(null);
+    setBusy(record.address);
+    const outcome = await changeAddress(action, record.address, action === 'giveBack' ? record.ownerSub : undefined);
+    setBusy(null);
+    refresh();
+    if (!outcome.ok) fail(outcome);
+    return outcome;
+  };
+
+  const choose = (action: AddressAction, record: AddressRecord) => {
+    setReassigned(null);
+    if (action === 'reassign') setReassigning(record);
+    else if (CONFIRM[action]) setConfirming({ action, record });
+    else void run({ action, record });
+  };
+
+  const download = async () => {
+    setFailure(null);
+    setDownloading(true);
+    const outcome = await exchangePlan();
+    setDownloading(false);
+    if (!outcome.ok) return fail(outcome);
+    const url = URL.createObjectURL(new Blob([outcome.plan], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = planFileName(new Date());
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const undo = async (id: number) => {
+    setFailure(null);
+    const outcome = await revokeReassignment(id);
+    setReassigned(null);
+    refresh();
+    if (!outcome.ok) fail(outcome);
+  };
+
+  const pills = ADDRESS_FILTERS.map(({ value, label }) => ({
+    value,
+    label,
+    count: value === 'question' ? summary.questions : value === 'notInYk' ? summary.notInYk : undefined,
+  })).filter((pill) => pill.value === 'all' || pill.value === filter || pill.count !== 0);
+
+  return (
+    <AppShellFill className="mx-auto w-full max-w-5xl gap-4">
+      <PageHeader
+        title="Adresler"
+        actions={
+          <Button size="sm" variant="outline" onClick={() => void download()} disabled={downloading}>
+            <Download aria-hidden /> Exchange planını indir
+          </Button>
+        }
+        meta={
+          records ? (
+            <div role="group" aria-label="Özet" className="flex flex-wrap gap-x-6 gap-y-2">
+              <Stat label="Etkin" value={summary.active} />
+              <Stat label="Exchange bekliyor" value={summary.pending} />
+              <Stat label="Bırakılmış" value={summary.released} />
+              <Stat label="Karantina bitti" value={summary.available} />
+              <Stat label="YK'da değil" value={summary.notInYk} />
+              <Stat label="Karar bekleyen" value={summary.questions} />
+            </div>
+          ) : null
+        }
+      >
+        {records ? (
+          <div className="flex w-full flex-col gap-2 md:flex-row md:items-center">
+            <SearchInput value={query} onValueChange={setQuery} size="sm" placeholder="Adres ara" aria-label="Adres ara" className="md:w-64" />
+            <FilterPills value={filter} onValueChange={setFilter} options={pills} aria-label="Süzgeç" className="min-w-0 overflow-x-auto" />
+          </div>
+        ) : null}
+      </PageHeader>
+      {failure ? (
+        <Notice tone="warning" role="alert">
+          {failure}
+        </Notice>
+      ) : null}
+      {reassigned ? (
+        <Notice tone="success" role="status">
+          <span className="flex flex-wrap items-center gap-2">
+            {reassigned.text}
+            <Button size="xs" variant="outline" onClick={() => void undo(reassigned.id)}>
+              Geri al
+            </Button>
+          </span>
+        </Notice>
+      ) : null}
+      {records === null ? (
+        <StateCard icon={CircleAlert} tone="warning" level={2} title="Adresler okunamadı." description="Biraz sonra yeniden dene." className="py-16" />
+      ) : shown.length === 0 ? (
+        <StateCard icon={all.length === 0 ? AtSign : SearchX} level={2} title={all.length === 0 ? 'Henüz adres yok' : 'Eşleşen adres yok'} className="py-16" />
+      ) : (
+        <ul aria-label="Adresler" className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
+          {shown.map((record) => (
+            <AddressRow key={record.address} record={record} actions={addressActions(record, all)} busy={busy === record.address} onAction={(action) => choose(action, record)} />
+          ))}
+        </ul>
+      )}
+      {confirming && CONFIRM[confirming.action] ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => !open && setConfirming(null)}
+          title={CONFIRM[confirming.action]!.title}
+          description={`${confirming.record.address}. ${CONFIRM[confirming.action]!.description}`}
+          destructive={CONFIRM[confirming.action]!.destructive}
+          actionLabel={ACTION_LABEL[confirming.action]}
+          onAction={async () => {
+            const outcome = await run(confirming);
+            if (outcome && !outcome.ok) throw new Error(addressFailureText(outcome));
+          }}
+          failureMessage={(error) => (error instanceof Error ? error.message : 'İşlem tamamlanamadı.')}
+        />
+      ) : null}
+      {reassigning ? (
+        <ReassignDialog
+          leaver={reassigning}
+          successors={all.filter((record) => record.state === 'active' && record.ownerSub !== reassigning.ownerSub)}
+          onOpenChange={(open) => !open && setReassigning(null)}
+          onDone={(id, text) => {
+            setReassigning(null);
+            setReassigned({ id, text });
+            refresh();
+          }}
+        />
+      ) : null}
+    </AppShellFill>
+  );
+}
+
+function AddressRow({ record, actions, busy, onAction }: { record: AddressRecord; actions: readonly AddressAction[]; busy: boolean; onAction: (action: AddressAction) => void }) {
+  const overflow: OverflowAction[] = actions.map((action, at) => ({
+    key: action,
+    label: ACTION_LABEL[action],
+    variant: at === 0 && (action === 'confirmExchange' || action === 'answerRelease') ? 'primary' : 'outline',
+    disabled: busy,
+    onSelect: () => onAction(action),
+  }));
+  const detail = addressDetail(record);
+  return (
+    <li className="flex flex-col gap-2 px-3 py-3 md:flex-row md:items-center md:gap-4">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="truncate text-sm font-medium text-foreground-strong">{record.address}</span>
+          <Badge tone={record.state === 'active' ? 'success' : record.state === 'pending' ? 'info' : 'neutral'}>{STATE_LABEL[record.state]}</Badge>
+          {record.inYk === false ? <Badge tone="warning">YK&apos;da değil</Badge> : null}
+          {record.ownerErasing ? <Badge tone="warning">Hesap siliniyor</Badge> : null}
+          {record.sync === 'pending' ? <Badge tone="info">{SYNC_TEXT.pending}</Badge> : null}
+        </div>
+        {record.sync && record.sync !== 'pending' ? <span className="text-xs text-destructive">{SYNC_TEXT[record.sync]}</span> : null}
+        {record.releaseQuestion ? <span className="text-sm text-warning">YK&apos;dan çıktı. Adres bırakılsın mı?</span> : null}
+        {detail ? <span className="text-xs text-muted-foreground">{detail}</span> : null}
+      </div>
+      {overflow.length > 0 ? <OverflowActions actions={overflow} size="sm" aria-label={`${record.address} işlemleri`} className="justify-start md:justify-end" /> : null}
+    </li>
+  );
+}
+
+function ReassignDialog({
+  leaver,
+  successors,
+  onOpenChange,
+  onDone,
+}: {
+  leaver: AddressRecord;
+  successors: readonly AddressRecord[];
+  onOpenChange: (open: boolean) => void;
+  onDone: (id: number, text: string) => void;
+}) {
+  const [successor, setSuccessor] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const items = successors.map((record) => ({ value: record.ownerSub, label: record.address }));
+
+  const save = async () => {
+    if (!successor) return;
+    setSaving(true);
+    setFailure(null);
+    const outcome = await reassignMail(leaver.ownerSub, successor);
+    setSaving(false);
+    if (!outcome.ok) return setFailure(addressFailureText(outcome));
+    const to = items.find((item) => item.value === successor)?.label ?? '';
+    onDone(outcome.id, `${outcome.assigned} ileti ${to} adresine devredildi.`);
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => !saving && onOpenChange(open)}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>İletileri devret</DialogTitle>
+          <DialogDescription>{leaver.address} adresine gelmiş iletiler seçilen kişiye atanır.</DialogDescription>
+        </DialogHeader>
+        <DialogBody className="flex flex-col gap-3">
+          <Field label="Kime">
+            <Combobox items={items} value={successor} onValueChange={setSuccessor} placeholder="Adres ara" emptyText="Etkin adres yok." aria-label="Kime" />
+          </Field>
+          {failure ? (
+            <Notice tone="warning" role="alert">
+              {failure}
+            </Notice>
+          ) : null}
+        </DialogBody>
+        <DialogFooter>
+          <DialogClose render={<Button variant="outline" disabled={saving} />}>Vazgeç</DialogClose>
+          <Button onClick={() => void save()} disabled={!successor || saving}>
+            {saving ? 'Devrediliyor…' : 'Devret'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

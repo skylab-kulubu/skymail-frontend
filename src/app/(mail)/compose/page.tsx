@@ -7,11 +7,10 @@ import { hasFromMismatch, loadSignatures } from '@/lib/mail-server';
 import { fromOptions } from '@/lib/send';
 
 /**
- * "Yeni posta" (ticket 24): from the person's own active address, kept as a
- * draft of "Benim postalarım" while it is written. info@ joins Kimden for YK
- * once sending as it is there (ticket 18; the team box's writing is ticket
- * 25); until then YK without an address of their own has no "Yeni posta"
- * (src/lib/access.ts).
+ * "Yeni posta" (tickets 24, 25): from the person's own active address, and
+ * for YK as info@ too (SPEC §7.1). The draft is kept in the box of the
+ * Kimden chosen before it is made: one's own address in "Benim postalarım",
+ * info@ in the team's drafts, which all of YK sees.
  */
 export default async function Compose() {
   const access = await pageAccess();
@@ -21,6 +20,5 @@ export default async function Compose() {
   if (options.length === 0) return <NoAccessHere />;
   const own = can(access, 'ownMail');
   const [mismatch, signatures] = await Promise.all([own ? hasFromMismatch() : false, loadSignatures(FEATURES.teamSend)]);
-  // Without an address of their own YK writes as info@, in the team box's drafts.
   return <ComposeScreen box={own ? 'personal' : 'team'} fromOptions={options} signatures={signatures} fromMismatch={mismatch} />;
 }

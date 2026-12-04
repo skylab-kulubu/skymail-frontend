@@ -193,16 +193,36 @@ test("a DK member with an address writes from it alone", async ({ page, signIn }
   await expect(page.getByText("info@yildizskylab.com")).toHaveCount(0);
 });
 
-test("YK writes from their own address until info@ sending is there; without one they are told so", async ({ page, signIn }) => {
+test("YK chooses Kimden: their own address keeps the draft in Benim postalarım, info@ in the team's drafts (ticket 25)", async ({ page, signIn }) => {
   await signIn("yk");
   await page.goto("/compose");
-  await expect(page.getByRole("combobox", { name: "Kimden" })).toHaveCount(0);
-  await expect(page.getByText("ayse.yilmaz@yildizskylab.com", { exact: true })).toBeVisible();
-  await expect(page.getByText("info@yildizskylab.com")).toHaveCount(0);
+  const from = page.getByRole("combobox", { name: "Kimden" });
+  await expect(from).toContainText("ayse.yilmaz@yildizskylab.com");
   // Nothing written yet: no draft to delete, and Kapat leaves at once.
   await expect(page.getByRole("button", { name: "Taslağı sil" })).toHaveCount(0);
   await page.getByRole("button", { name: "Kapat" }).click();
   await expect(page).toHaveURL(/\/inbox$/);
+
+  const subject = "e2e: info@ adına";
+  await page.goto("/compose");
+  await from.click();
+  await page.getByRole("option", { name: /info@yildizskylab\.com/ }).click();
+  await expect(from).toContainText("info@yildizskylab.com");
+  const recipients = page.getByRole("combobox", { name: "Kime" });
+  await recipients.fill("selin@ornek-dernek.org");
+  await recipients.press("Enter");
+  await page.getByRole("textbox", { name: "Konu" }).fill(subject);
+  await page.getByRole("textbox", { name: "İleti metni" }).click();
+  await page.keyboard.type("Merhaba, ekip adına yazıyoruz.");
+  const id = await draftOf(page, subject);
+  const made = (await backendLog(page)).drafts.find((c) => c.id === id && c.action === "create") as DraftChange & { base?: string };
+  expect(made).toMatchObject({ sub: "team", base: "/v1/team", request: { from: "info@yildizskylab.com" } });
+  // A draft keeps the box it was made in: Kimden no longer changes.
+  await expect(page.getByRole("combobox", { name: "Kimden" })).toHaveCount(0);
+  await sendButton(page).click();
+  await expect(outcome(page)).toHaveText("Gönderildi.");
+  expect(await sendsOf(page, subject)).toMatchObject([{ sub: "team", way: "draft", draft: id, from: "info@yildizskylab.com" }]);
+  await expect(page.getByRole("main").getByRole("link", { name: "Gönderilmiş" })).toHaveAttribute("href", "/team/sent");
 });
 
 test("a file taken off a draft goes by its id as Graph writes it (= and + in it)", async ({ page, signIn }) => {
@@ -220,11 +240,24 @@ test("a file taken off a draft goes by its id as Graph writes it (= and + in it)
   await expect(page.getByText("Kaldırılamadı.")).toHaveCount(0);
 });
 
-test("YK without an address has no Yeni posta until info@ sending is there", async ({ page, signIn }) => {
+test("YK without an address writes as info@, in the team's drafts", async ({ page, signIn }) => {
   await signIn("ykNoAddress");
-  await page.goto("/compose");
-  await expect(page.getByRole("heading", { name: "Bu sayfayı açma yetkin yok." })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Yeni posta" })).toHaveCount(0);
+  await page.goto("/team/open");
+  await page.getByRole("link", { name: "Yeni posta" }).first().click();
+  await expect(page).toHaveURL(/\/compose$/);
+  await expect(page.getByRole("combobox", { name: "Kimden" })).toHaveCount(0);
+  await expect(page.getByText("SKY LAB <info@yildizskylab.com>")).toBeVisible();
+  const subject = "e2e: adressiz YK";
+  const recipients = page.getByRole("combobox", { name: "Kime" });
+  await recipients.fill("selin@ornek-dernek.org");
+  await recipients.press("Enter");
+  await page.getByRole("textbox", { name: "Konu" }).fill(subject);
+  await page.getByRole("textbox", { name: "İleti metni" }).click();
+  await page.keyboard.type("Deneme");
+  const id = await draftOf(page, subject);
+  expect((await backendLog(page)).drafts.find((c) => c.id === id && c.action === "create")).toMatchObject({ sub: "team", base: "/v1/team" });
+  await page.getByRole("button", { name: "Kapat" }).click();
+  await expect(page).toHaveURL(/\/team\/open$/);
 });
 
 test("the limits and Exchange's refusal are said in Turkish; a changed message gets a new key", async ({ page, signIn }) => {

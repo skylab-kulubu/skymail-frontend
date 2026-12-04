@@ -19,7 +19,16 @@ describe("a view's state in its address", () => {
       page: 2,
       thread: '7',
       draft: undefined,
+      source: undefined,
     });
+  });
+
+  it("reads the team box's source filter, info or unowned only, and asks the backend for it", () => {
+    assert.equal(parseMailQuery(new URLSearchParams('source=info')).source, 'info');
+    assert.equal(parseMailQuery(new URLSearchParams('source=unowned')).source, 'unowned');
+    assert.equal(parseMailQuery(new URLSearchParams('source=all')).source, undefined);
+    assert.equal(mailHref('/team/open', { ...EMPTY_QUERY, source: 'unowned', thread: '7' }), '/team/open?source=unowned&thread=7');
+    assert.equal(backendListPath('/v1/team', 'open', { ...EMPTY_QUERY, source: 'info' }), '/v1/team/threads?view=open&source=info&page=1&page_size=50');
   });
 
   it('reads the draft open in the drafts view, a positive whole number only', () => {
@@ -31,7 +40,7 @@ describe("a view's state in its address", () => {
 
   it('leaves out anything malformed instead of sending it on', () => {
     const query = parseMailQuery({ q: 'x'.repeat(501), from: 'ş'.repeat(101), after: '2026-13-01', before: '3 Aralık', page: '-1', thread: '7; drop', draft: '../1', unread: 'evet' });
-    assert.deepEqual(query, { ...EMPTY_QUERY, q: undefined, from: undefined, to: undefined, after: undefined, before: undefined, thread: undefined, draft: undefined });
+    assert.deepEqual(query, { ...EMPTY_QUERY, q: undefined, from: undefined, to: undefined, after: undefined, before: undefined, thread: undefined, draft: undefined, source: undefined });
     assert.equal(parseMailQuery({ page: ['3', '4'] }).page, 3);
   });
 

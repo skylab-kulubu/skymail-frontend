@@ -37,7 +37,10 @@ test("a YK member with an address lands in their inbox and has every part of the
   await expect(page.getByText("Benim postalarım · Gelen").filter({ visible: true })).toBeVisible();
   // Gelen carries its unread count (ticket 23).
   await expect(menu(page).getByRole("link", { name: INBOX })).toBeVisible();
-  for (const name of ["Açık", "Atanan", "Adresler", "Ayarlar"]) await expect(menu(page).getByRole("link", { name, exact: true })).toBeVisible();
+  // The team box's views carry their unread counts too (ticket 25).
+  for (const name of [/^Açık( \(\d+ okunmamış\))?$/, /^Atanan( \(\d+ okunmamış\))?$/, "Adresler", "Ayarlar"]) {
+    await expect(menu(page).getByRole("link", typeof name === "string" ? { name, exact: true } : { name })).toBeVisible();
+  }
   await expect(menu(page).getByRole("link", { name: "Kişi listesi" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Yeni posta" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Hesap: Ayşe Yılmaz" })).toBeVisible();
@@ -60,8 +63,8 @@ test("a YK member without an address lands in the team box and is told the addre
   await page.goto("/inbox");
   await expect(page.getByRole("heading", { name: "Adresin henüz atanmadı." })).toBeVisible();
   await expect(page.getByText("Salt okur")).toHaveCount(0);
-  // Sending as info@ waits for skymail-backend (ticket 18): no "Yeni posta" that leads nowhere.
-  await expect(page.getByRole("link", { name: "Yeni posta" })).toHaveCount(0);
+  // They write as info@ (ticket 25).
+  await expect(page.getByRole("link", { name: "Yeni posta" })).toBeVisible();
 });
 
 test("someone with an address and no role gets Benim postalarım alone", async ({ page, signIn }) => {
@@ -69,7 +72,7 @@ test("someone with an address and no role gets Benim postalarım alone", async (
   await page.goto("/");
   await expect(page).toHaveURL(/\/inbox$/);
   await expect(menu(page).getByRole("link", { name: INBOX })).toBeVisible();
-  for (const name of ["Açık", "Atanan", "Adresler", "Kişi listesi"]) await expect(menu(page).getByRole("link", { name, exact: true })).toHaveCount(0);
+  for (const name of ["Açık", "Atanan", "Adresler", "Kişi listesi"]) await expect(menu(page).getByRole("link", { name: new RegExp(`^${name}`) })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Yeni posta" })).toBeVisible();
   await page.goto("/team/open");
   await expect(page.getByRole("heading", { name: "Bu sayfayı açma yetkin yok." })).toBeVisible();
@@ -82,7 +85,7 @@ test("someone without a role whose address is still pending is told it is not ac
   await expect(page).toHaveURL(/\/inbox$/);
   await expect(page.getByRole("heading", { name: "Adresin henüz etkin değil." })).toBeVisible();
   await expect(page.getByText("deniz.ak@yildizskylab.com").filter({ visible: true })).toBeVisible();
-  for (const name of ["Açık", "Adresler", "Ayarlar", "Kişi listesi"]) await expect(menu(page).getByRole("link", { name, exact: true })).toHaveCount(0);
+  for (const name of ["Açık", "Adresler", "Ayarlar", "Kişi listesi"]) await expect(menu(page).getByRole("link", { name: new RegExp(`^${name}`) })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Yeni posta" })).toHaveCount(0);
 });
 

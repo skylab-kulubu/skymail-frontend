@@ -24,7 +24,12 @@ export type MailQuery = Readonly<{
   thread?: string;
   /** The drafts view: the draft open in the writing window. */
   draft?: string;
+  /** "info@ / Sahipsiz" only: what came to info@, or to nobody (SPEC §6.4's filter). */
+  source?: TeamSource;
 }>;
+
+/** The team box's filter of where a message came: to info@, or to nobody. */
+export type TeamSource = 'info' | 'unowned';
 
 export const EMPTY_QUERY: MailQuery = { unread: false, starred: false, hasAttachments: false, page: 1 };
 
@@ -60,6 +65,7 @@ export function parseMailQuery(params: Params): MailQuery {
   const page = Number(get(params, 'page'));
   const thread = get(params, 'thread')?.trim();
   const draft = get(params, 'draft')?.trim();
+  const source = get(params, 'source')?.trim();
   return {
     q: text(params, 'q', 500),
     unread: flag(params, 'unread'),
@@ -72,6 +78,7 @@ export function parseMailQuery(params: Params): MailQuery {
     page: Number.isInteger(page) && page >= 1 && page <= 100_000 ? page : 1,
     thread: thread && /^[1-9]\d{0,14}$/.test(thread) ? thread : undefined,
     draft: draft && /^[1-9]\d{0,14}$/.test(draft) ? draft : undefined,
+    source: source === 'info' || source === 'unowned' ? source : undefined,
   };
 }
 
@@ -86,6 +93,7 @@ function filterParams(query: MailQuery): URLSearchParams {
   if (query.to) params.set('to', query.to);
   if (query.after) params.set('after', query.after);
   if (query.before) params.set('before', query.before);
+  if (query.source) params.set('source', query.source);
   return params;
 }
 
@@ -123,6 +131,7 @@ export function backendListPath(base: string, view: MailView, query: MailQuery):
   if (query.to) params.set('to', query.to);
   if (query.after) params.set('after', query.after);
   if (query.before) params.set('before', query.before);
+  if (query.source) params.set('source', query.source);
   params.set('page', String(query.page));
   params.set('page_size', String(PAGE_SIZE));
   return `${base}/${query.q ? 'search' : 'threads'}?${params.toString()}`;

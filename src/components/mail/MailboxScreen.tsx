@@ -5,21 +5,22 @@ import type { MailScope } from '@/lib/access';
 import { pageAccess } from '@/lib/access-server';
 import { MAIL_FILE_PREFIX } from '@/lib/api/mail';
 import { FEATURES } from '@/lib/features';
-import { changeOwnState, emptyOwnTrash } from '@/lib/mail-actions';
+import { changeOwnState, changeTeamState, emptyOwnTrash, emptyTeamTrash, setTeamAssignees } from '@/lib/mail-actions';
 import { parseMailQuery } from '@/lib/mail-query';
-import { isFailure, loadConversation, loadDraft, loadDrafts, loadList, loadSignatures, scopeBase } from '@/lib/mail-server';
+import { isFailure, loadAssignable, loadConversation, loadDraft, loadDrafts, loadList, loadSignatures, scopeBase } from '@/lib/mail-server';
 import { fromOptions } from '@/lib/send';
 
 export type SearchParams = Readonly<Record<string, string | string[] | undefined>>;
 
 /**
- * A view of "Benim postalarım", the person's own or, for DK, an address
- * holder's (ticket 23): the server reads the list and the open conversation
- * the address names, and hands them to MailboxView. `writable` comes from
- * src/lib/access.ts canWrite for the scope. Where the person writes, the
- * writing window beside the list gets whom they send as and their signature
- * (ticket 24); the drafts view lists their drafts (GET /v1/me/drafts) and
- * opens the one the address names.
+ * A view of a box: the person's own "Benim postalarım", DK's reading of an
+ * address holder's (ticket 23), or "info@ / Sahipsiz" (ticket 25): the server
+ * reads the list and the open conversation the address names, and hands them
+ * to MailboxView. `writable` comes from src/lib/access.ts canWrite for the
+ * scope. Where the person writes, the writing window beside the list gets
+ * whom they send as and their signatures (ticket 24); the drafts view lists
+ * the box's drafts (GET …/drafts) and opens the one the address names. In
+ * the team box YK also assigns (Ata), and DK reads the team's drafts too.
  */
 export async function MailboxScreen({
   scope,
@@ -31,20 +32,27 @@ export async function MailboxScreen({
 }: Readonly<{ scope: MailScope; view: MailView; label: string; path: string; searchParams: SearchParams; writable: boolean }>) {
   const base = scopeBase(scope);
   if (!base) return <PersonMissing />;
-  const query = parseMailQuery(searchParams);
-  const own = writable && scope.kind === 'personal';
-  const drafts = own && view === 'drafts';
-  const [access, list, conversation, draft, signatures] = await Promise.all([
+  const team = scope.kind === 'team';
+  const parsed = parseMailQuery(searchParams);
+  // Where a message came from is the team box's filter alone.
+  const query = team ? parsed : { ...parsed, source: undefined };
+  const writes = writable && scope.kind !== 'person';
+  // The drafts view lists drafts, which the threads list has not (ticket 17): one's own, or the team's (DK reads those too).
+  const drafts = view === 'drafts' && (writes || team);
+  const [access, list, conversation, draft, signatures, assignable] = await Promise.all([
     pageAccess(),
     drafts ? loadDrafts(base, query) : loadList(base, view, query),
     query.thread && !drafts ? loadConversation(base, query.thread) : null,
     drafts && query.draft ? loadDraft(base, query.draft) : null,
-    own ? loadSignatures(false) : null,
+    writes ? loadSignatures(team) : null,
+    writes && team ? loadAssignable() : null,
   ]);
   if (isFailure(list) && list.status === 404 && scope.kind === 'person') return <PersonMissing />;
-  const from = own && access ? fromOptions(access, FEATURES, 'personal') : [];
+  const box = team ? 'team' : 'personal';
+  const from = writes && access ? fromOptions(access, FEATURES, box) : [];
   return (
     <MailboxView
+      box={box}
       label={label}
       view={view}
       path={path}
@@ -52,9 +60,10 @@ export async function MailboxScreen({
       list={isFailure(list) ? null : list}
       conversation={conversation && !isFailure(conversation) ? { id: conversation.id, messages: conversation.messages } : null}
       conversationFailure={conversation && isFailure(conversation) ? conversation.status : null}
-      // The server actions reach the page only where it may write; they post to /v1/me alone.
-      actions={own ? { change: changeOwnState, emptyTrash: emptyOwnTrash } : undefined}
-      compose={own && from.length > 0 ? { box: 'personal', fromOptions: from, signatures: signatures ?? {} } : undefined}
+      // The server actions reach the page only where it may write: /v1/me for one's own box, /v1/team for YK's.
+      actions={writes ? (team ? { change: changeTeamState, emptyTrash: emptyTeamTrash } : { change: changeOwnState, emptyTrash: emptyOwnTrash }) : undefined}
+      compose={writes && from.length > 0 ? { box, fromOptions: from, signatures: signatures ?? {} } : undefined}
+      assign={writes && team ? { addresses: assignable ?? [], save: setTeamAssignees } : undefined}
       draft={draft && !isFailure(draft) ? draft : null}
       draftFailure={draft && isFailure(draft) ? draft.status : null}
       messagesPath={`${MAIL_FILE_PREFIX}${base}/messages`}
