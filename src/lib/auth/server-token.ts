@@ -1,7 +1,7 @@
 import "server-only";
 import { headers } from "next/headers";
 import { getToken } from "next-auth/jwt";
-import { endedSessions } from "@/lib/auth/backchannel-logout";
+import { liveSessionToken } from "@/lib/auth/backchannel-logout";
 import { refreshIfExpiring, type SessionToken } from "@/lib/auth/session-token";
 import { keycloakSettings, sessionCookieName } from "@/lib/runtime-config";
 
@@ -26,8 +26,12 @@ export async function sessionToken({ refresh = true }: { refresh?: boolean } = {
     salt: cookieName,
     secureCookie: cookieName.startsWith("__Host-"),
   })) as SessionToken | null;
-  if (token && endedSessions().ended(token, Date.now())) return null;
-  if (!token || !refresh || !token.accessToken) return token;
-  const { issuer, clientId, clientSecret } = keycloakSettings();
-  return refreshIfExpiring(token, { issuer, clientId, clientSecret });
+  return liveSessionToken(token, {
+    refresh: refresh
+      ? (current) => {
+          const { issuer, clientId, clientSecret } = keycloakSettings();
+          return refreshIfExpiring(current, { issuer, clientId, clientSecret });
+        }
+      : null,
+  });
 }

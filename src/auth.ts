@@ -16,11 +16,10 @@ import "server-only";
 import { NextResponse } from "next/server";
 import NextAuth from "next-auth";
 import Keycloak from "next-auth/providers/keycloak";
-import { endedSessions } from "@/lib/auth/backchannel-logout";
+import { jwtCallbackToken } from "@/lib/auth/backchannel-logout";
 import {
   refreshIfExpiring,
   sessionFromToken,
-  tokenFromSignIn,
   type ExposedSession,
   type SessionToken,
 } from "@/lib/auth/session-token";
@@ -80,11 +79,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth(() => {
         if (session?.error) login.searchParams.set("error", "SessionExpired");
         return NextResponse.redirect(login);
       },
+      // A session Keycloak ended (back-channel logout) comes back null: Auth.js removes the cookie.
       async jwt({ token, account, profile }) {
-        if (account) return tokenFromSignIn(account, { clientId, profile: profile ?? {} });
-        // Keycloak ended this session (back-channel logout): null makes Auth.js remove the cookie.
-        if (endedSessions().ended(token, Date.now())) return null;
-        return refreshIfExpiring(token, { issuer, clientId, clientSecret });
+        return jwtCallbackToken({ token, account, profile }, {
+          clientId,
+          refresh: (current) => refreshIfExpiring(current, { issuer, clientId, clientSecret }),
+        });
       },
       // What reaches the browser: no token at all.
       async session({ session, token }) {
