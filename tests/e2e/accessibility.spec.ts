@@ -7,6 +7,10 @@ import type { Profile } from "./fixtures/session";
  * One axe check per main screen, against WCAG 2.2 AA (the tags
  * account-center uses). Each screen is opened by someone whose opening it
  * changes nothing: the reader pane is DK's, which marks nothing read.
+ *
+ * Left out, one place: the message body's frame (SafeHtmlFrame). It holds the
+ * sender's HTML, not SkyMail's, and its sandbox runs no script, so axe cannot
+ * enter it (the run stalls). The frame element itself carries its title.
  */
 
 const KAGAN = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
@@ -44,7 +48,10 @@ for (const screen of SCREENS) {
     await expect(screen.ready(page)).toBeVisible();
     // Colours are judged once skylcn's entrance animations have settled.
     await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running"));
-    const accessibility = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    const accessibility = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .exclude('iframe[title^="İleti: "]')
+      .analyze();
     expect(accessibility.violations, JSON.stringify(accessibility.violations, null, 2)).toEqual([]);
   });
 }
