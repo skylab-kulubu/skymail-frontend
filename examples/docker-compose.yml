@@ -1,0 +1,61 @@
+# SkyMail with the ready images: the web site (this repo), skymail-backend
+# with its fake info@ mailbox (SKYMAIL_GRAPH=fake: nothing leaves the
+# machine) and PostgreSQL. Keycloak is not in here: bring a realm with a
+# confidential `skymail` client (README, "Hızlı başlangıç").
+#
+#   POSTGRES_PASSWORD=... AUTH_SECRET=... \
+#   KEYCLOAK_ISSUER=https://keycloak.example.com/realms/ornek \
+#   KEYCLOAK_CLIENT_SECRET=... \
+#   docker compose -f examples/docker-compose.yml up -d
+#
+# Then open http://localhost:3000. Only the site is published; the backend
+# is reachable from the site alone, as in sandbox and production.
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: skymail
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD gerekli}
+      POSTGRES_DB: skymail
+    volumes:
+      - skymail-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U skymail -d skymail"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  skymail-backend:
+    image: ghcr.io/skylab-kulubu/skymail-backend:${SKYMAIL_BACKEND_TAG:-latest}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://skymail:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD gerekli}@postgres:5432/skymail?sslmode=disable
+      DATABASE_MIGRATIONS_MODE: apply
+      # The same realm as the site's: the backend checks the site's tokens there.
+      KEYCLOAK_REALM_URL: ${KEYCLOAK_ISSUER:?KEYCLOAK_ISSUER gerekli}
+      SKYMAIL_GRAPH: fake
+      SKYMAIL_READER: "on"
+    stop_grace_period: 30s
+
+  skymail-frontend:
+    image: ghcr.io/skylab-kulubu/skymail-frontend:${SKYMAIL_FRONTEND_TAG:-latest}
+    depends_on:
+      skymail-backend:
+        condition: service_healthy
+    environment:
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET gerekli (openssl rand -base64 33)}
+      AUTH_URL: ${AUTH_URL:-http://localhost:3000}
+      KEYCLOAK_ISSUER: ${KEYCLOAK_ISSUER:?KEYCLOAK_ISSUER gerekli}
+      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-skymail}
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:?KEYCLOAK_CLIENT_SECRET gerekli}
+      API_URL: http://skymail-backend:3000
+      ACCOUNT_URL: ${ACCOUNT_URL:-}
+    ports:
+      - "127.0.0.1:3000:3000"
+    stop_grace_period: 15s
+
+volumes:
+  skymail-db:

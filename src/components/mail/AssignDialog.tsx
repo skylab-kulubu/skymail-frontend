@@ -1,0 +1,83 @@
+'use client';
+
+import { Button, Dialog, DialogBody, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Field, MultiSelect, Notice } from '@skylab-kulubu/skylcn-ui';
+import { useState } from 'react';
+import { assigneesOf, assignFailureText, assignmentPlan, type AssignmentPlan, type AssignOutcome } from '@/lib/team-assign';
+import type { MailMessage } from './types';
+
+export type AssignDialogProps = Readonly<{
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** The open conversation, oldest first. */
+  messages: readonly MailMessage[];
+  /** The active club addresses it may be given to. */
+  addresses: readonly string[];
+  onSave: (plan: AssignmentPlan) => Promise<AssignOutcome>;
+}>;
+
+/**
+ * "Ata" (SPEC §8): the conversation's assignees, chosen from the active club
+ * addresses. The window keeps only what the person changed (added, taken
+ * off) over the assignees as last read: when another YK member assigns
+ * meanwhile and the conversation is read again, their assignment shows and
+ * saving never takes it back. Saving gives it to the ones added and takes it
+ * back from the ones taken off (src/lib/team-assign.ts). The page draws the
+ * window only while it is open, so each opening starts from what is there.
+ */
+export function AssignDialog({ open, onOpenChange, messages, addresses, onSave }: AssignDialogProps) {
+  const current = assigneesOf(messages);
+  const [added, setAdded] = useState<string[]>([]);
+  const [removed, setRemoved] = useState<string[]>([]);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const chosen = [...current.filter((address) => !removed.includes(address)), ...added.filter((address) => !current.includes(address))];
+  // An assignee whose address is no longer active stays listed, so it can be taken off.
+  const items = [...new Set([...addresses, ...current])].map((address) => ({ value: address, label: address }));
+  const plan = assignmentPlan(messages, chosen);
+  const unchanged = plan.add === null && plan.remove.length === 0;
+
+  const choose = (next: string[]) => {
+    setAdded(next.filter((address) => !current.includes(address)));
+    setRemoved(current.filter((address) => !next.includes(address)));
+  };
+
+  const change = (next: boolean) => {
+    if (!saving) onOpenChange(next);
+  };
+
+  const save = async () => {
+    setSaving(true);
+    setFailure(null);
+    const outcome = await onSave(plan);
+    setSaving(false);
+    if (outcome.ok) onOpenChange(false);
+    else setFailure(assignFailureText(outcome));
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={change}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Ata</DialogTitle>
+          <DialogDescription>İleti seçilen kişilerin postalarına da düşer.</DialogDescription>
+        </DialogHeader>
+        <DialogBody className="flex flex-col gap-3">
+          <Field label="Kişiler">
+            <MultiSelect items={items} value={chosen} onValueChange={choose} placeholder="Adres ara" emptyText="Etkin adres yok." aria-label="Kişiler" />
+          </Field>
+          {failure ? (
+            <Notice tone="warning" role="alert">
+              {failure}
+            </Notice>
+          ) : null}
+        </DialogBody>
+        <DialogFooter>
+          <DialogClose render={<Button variant="outline" disabled={saving} />}>Vazgeç</DialogClose>
+          <Button onClick={() => void save()} disabled={unchanged || saving}>
+            {saving ? 'Kaydediliyor…' : 'Kaydet'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
