@@ -35,26 +35,34 @@ import {
   addressDetail,
   addressFailureText,
   addressSummary,
+  ERASED_OWNER,
+  exchangeText,
   filterAddresses,
   planFileName,
+  reassignmentsByAddress,
+  reassignmentText,
   STATE_LABEL,
   SYNC_TEXT,
   type AddressAction,
   type AddressFilter,
   type AddressOutcome,
   type AddressRecord,
+  type OpenReassignment,
 } from '@/lib/address-admin';
 import { GiveAddressDialog } from './GiveAddressDialog';
 
 export type AddressesScreenProps = Readonly<{
   /** GET /v1/addresses, by address; null when it could not be read. */
   records: readonly AddressRecord[] | null;
+  /** GET /v1/team/reassignments?state=open: the leavers' mail given to successors; null when it could not be read. */
+  reassignments: readonly OpenReassignment[] | null;
   /** YK changes the addresses; DK reads the same screen without a single write control (Yusuf, 2026-12-04). */
   writable: boolean;
 }>;
 
 /** The changes that ask first: each changes someone's mail or what Exchange is asked to do. */
 const CONFIRM: Partial<Record<AddressAction, { title: string; description: string; destructive: boolean }>> = {
+  revokeReassignment: { title: 'Devir geri alınsın mı?', description: 'Devredilen iletiler halefin postalarından çıkar.', destructive: true },
   release: { title: 'Adres bırakılsın mı?', description: 'Kişinin postası hemen kapanır; adres 12 ay kimseye verilmez.', destructive: true },
   answerRelease: { title: 'Adres bırakılsın mı?', description: "Kişi YK'dan çıktı. Postası hemen kapanır; adres 12 ay kimseye verilmez.", destructive: true },
   cancel: { title: 'Atama geri alınsın mı?', description: "Adres Exchange'e eklenmeden geri alınır.", destructive: true },
@@ -66,15 +74,47 @@ const CONFIRM: Partial<Record<AddressAction, { title: string; description: strin
 
 type Pending = { action: AddressAction; record: AddressRecord };
 
+/** What the person is told once a change went through (the row may leave the filtered list). */
+function doneText(action: AddressAction, address: string): string {
+  switch (action) {
+    case 'confirmExchange':
+      return `${address} etkin.`;
+    case 'cancel':
+      return `${address} ataması geri alındı.`;
+    case 'release':
+    case 'answerRelease':
+      return `${address} bırakıldı.`;
+    case 'answerKeep':
+      return `${address} kişide kalıyor.`;
+    case 'giveBack':
+      return `${address} geri verildi.`;
+    case 'requestRemoval':
+      return `${address} Exchange planına kaldırılacak olarak yazıldı.`;
+    case 'confirmRemoved':
+      return `${address} kaldırıldı.`;
+    case 'retryExchange':
+      return `${address} Exchange'e yeniden gönderildi.`;
+    case 'revokeReassignment':
+      return `${address}: devir geri alındı.`;
+    case 'reassign':
+      return '';
+  }
+}
+
+/** The row as the confirmation window names it: the owner too, when known. */
+const named = (record: AddressRecord) => (record.ownerName ? `${record.ownerName}, ${record.address}` : record.address);
+
 /**
- * "Adresler" (ticket 25; SPEC §5): every club address, with the strip of
- * counts, filters and each row's next step: the alias added in Exchange,
- * the address released or kept when its owner left YK, given back, asked
- * off Exchange, and a leaver's mail given to a successor; "Adres ver"
- * gives any Member a new one (GiveAddressDialog). YK changes it;
- * DK reads the whole screen with no write control (Yusuf, 2026-12-04).
+ * "Adresler" (ticket 25; SPEC §5): every club address with its owner's
+ * name, the strip of counts, filters and each row's next step: the alias
+ * added in Exchange (or its failed command sent again, auto mode), the
+ * address released or kept when its owner left YK, given back, asked off
+ * Exchange, and a leaver's mail given to a successor and taken back later
+ * from the row (GET /v1/team/reassignments?state=open); "Adres ver" gives
+ * any Member a new one (GiveAddressDialog). YK changes it; DK reads the
+ * whole screen with no write control (Yusuf, 2026-12-04).
  */
-export function AddressesScreen({ records, writable }: AddressesScreenProps) {
+export function AddressesScreen({ records, reassignments, writable }: AddressesScreenProps) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [filter, setFilter] = useState<AddressFilter>('all');
@@ -86,11 +126,12 @@ export function AddressesScreen({ records, writable }: AddressesScreenProps) {
   const [reassigned, setReassigned] = useState<{ id: number; text: string } | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [giving, setGiving] = useState(false);
-  const [given, setGiven] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
 
   const all = useMemo(() => records ?? [], [records]);
+  const handedOver = useMemo(() => reassignmentsByAddress(all, reassignments ?? []), [all, reassignments]);
   const summary = addressSummary(all);
-  const shown = filterAddresses(all, filter, query);
+  const shown = filterAddresses(all, filter, query, handedOver);
   const refresh = () => startTransition(() => router.refresh());
 
   const fail = (outcome: Extract<AddressOutcome, { ok: false }>) => setFailure(addressFailureText(outcome));
@@ -100,16 +141,24 @@ export function AddressesScreen({ records, writable }: AddressesScreenProps) {
     if (action === 'reassign') return;
     setFailure(null);
     setBusy(record.address);
-    const outcome = await changeAddress(action, record.address, action === 'giveBack' ? record.ownerSub : undefined);
+    // Taking back the row's newest open reassignment; an older one shows next.
+    const newest = handedOver.get(record.address)?.[0];
+    const outcome =
+      action === 'revokeReassignment'
+        ? newest
+          ? await revokeReassignment(newest.id)
+          : ({ ok: false, status: 404, code: 'mail.reassignment_not_found' } as const)
+        : await changeAddress(action, record.address, action === 'giveBack' ? record.ownerSub : undefined);
     setBusy(null);
     refresh();
-    if (!outcome.ok && !confirmed) fail(outcome);
+    if (outcome.ok) setDone(doneText(action, record.address));
+    else if (!confirmed) fail(outcome);
     return outcome;
   };
 
   const choose = (action: AddressAction, record: AddressRecord) => {
     setReassigned(null);
-    setGiven(null);
+    setDone(null);
     if (action === 'reassign') setReassigning(record);
     else if (CONFIRM[action]) setConfirming({ action, record });
     else void run({ action, record });
@@ -134,12 +183,13 @@ export function AddressesScreen({ records, writable }: AddressesScreenProps) {
     const outcome = await revokeReassignment(id);
     setReassigned(null);
     refresh();
-    if (!outcome.ok) fail(outcome);
+    if (outcome.ok) setDone('Devir geri alındı.');
+    else fail(outcome);
   };
 
   const give = () => {
     setReassigned(null);
-    setGiven(null);
+    setDone(null);
     setGiving(true);
   };
   const giveButton = writable ? (
@@ -151,7 +201,7 @@ export function AddressesScreen({ records, writable }: AddressesScreenProps) {
   const pills = ADDRESS_FILTERS.map(({ value, label }) => ({
     value,
     label,
-    count: value === 'question' ? summary.questions : value === 'notInYk' ? summary.notInYk : undefined,
+    count: value === 'question' ? summary.questions : value === 'notInYk' ? summary.notInYk : value === 'reassigned' ? handedOver.size : undefined,
   })).filter((pill) => pill.value === 'all' || pill.value === filter || pill.count !== 0);
 
   return (
@@ -182,7 +232,7 @@ export function AddressesScreen({ records, writable }: AddressesScreenProps) {
       >
         {records ? (
           <div className="flex w-full flex-col gap-2 md:flex-row md:items-center">
-            <SearchInput value={query} onValueChange={setQuery} size="sm" placeholder="Adres ara" aria-label="Adres ara" className="md:w-64" />
+            <SearchInput value={query} onValueChange={setQuery} size="sm" placeholder="Adres ya da ad ara" aria-label="Adres ya da ad ara" className="md:w-64" />
             <div className="max-w-full min-w-0 overflow-x-auto">
               <FilterPills value={filter} onValueChange={setFilter} options={pills} aria-label="Süzgeç" className="[&>button]:shrink-0 [&>button]:whitespace-nowrap" />
             </div>
@@ -194,9 +244,14 @@ export function AddressesScreen({ records, writable }: AddressesScreenProps) {
           {failure}
         </Notice>
       ) : null}
-      {given ? (
+      {records && reassignments === null ? (
+        <Notice tone="warning" role="alert">
+          Devirler okunamadı; devredilen postalar şu an görünmüyor.
+        </Notice>
+      ) : null}
+      {done ? (
         <Notice tone="success" role="status">
-          {given}
+          {done}
         </Notice>
       ) : null}
       {reassigned ? (
@@ -221,7 +276,9 @@ export function AddressesScreen({ records, writable }: AddressesScreenProps) {
             <AddressRow
               key={record.address}
               record={record}
-              actions={writable ? addressActions(record, all) : []}
+              reassignments={handedOver.get(record.address) ?? []}
+              records={all}
+              actions={writable ? addressActions(record, all, handedOver.get(record.address)) : []}
               busy={busy === record.address}
               onAction={(action) => choose(action, record)}
             />
@@ -233,7 +290,7 @@ export function AddressesScreen({ records, writable }: AddressesScreenProps) {
           open
           onOpenChange={(open) => !open && setConfirming(null)}
           title={CONFIRM[confirming.action]!.title}
-          description={`${confirming.record.address}. ${CONFIRM[confirming.action]!.description}`}
+          description={`${named(confirming.record)}. ${CONFIRM[confirming.action]!.description}`}
           destructive={CONFIRM[confirming.action]!.destructive}
           actionLabel={ACTION_LABEL[confirming.action]}
           onAction={async () => {
@@ -248,7 +305,7 @@ export function AddressesScreen({ records, writable }: AddressesScreenProps) {
           onOpenChange={(open) => !open && setGiving(false)}
           onDone={(text) => {
             setGiving(false);
-            setGiven(text);
+            setDone(text);
             refresh();
           }}
         />
@@ -269,15 +326,31 @@ export function AddressesScreen({ records, writable }: AddressesScreenProps) {
   );
 }
 
-function AddressRow({ record, actions, busy, onAction }: { record: AddressRecord; actions: readonly AddressAction[]; busy: boolean; onAction: (action: AddressAction) => void }) {
+function AddressRow({
+  record,
+  reassignments,
+  records,
+  actions,
+  busy,
+  onAction,
+}: {
+  record: AddressRecord;
+  reassignments: readonly OpenReassignment[];
+  records: readonly AddressRecord[];
+  actions: readonly AddressAction[];
+  busy: boolean;
+  onAction: (action: AddressAction) => void;
+}) {
   const overflow: OverflowAction[] = actions.map((action, at) => ({
     key: action,
     label: ACTION_LABEL[action],
-    variant: at === 0 && (action === 'confirmExchange' || action === 'answerRelease') ? 'primary' : 'outline',
+    variant: at === 0 && (action === 'confirmExchange' || action === 'answerRelease' || action === 'retryExchange') ? 'primary' : 'outline',
     disabled: busy,
     onSelect: () => onAction(action),
   }));
   const detail = addressDetail(record);
+  const exchange = exchangeText(record);
+  const owner = record.ownerName ?? (record.ownerSub === ERASED_OWNER ? 'Silinmiş kullanıcı' : null);
   return (
     <li className="flex flex-col gap-2 px-3 py-3 md:flex-row md:items-center md:gap-4">
       <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -288,9 +361,16 @@ function AddressRow({ record, actions, busy, onAction }: { record: AddressRecord
           {record.ownerErasing ? <Badge tone="warning">Hesap siliniyor</Badge> : null}
           {record.sync === 'pending' ? <Badge tone="info">{SYNC_TEXT.pending}</Badge> : null}
         </div>
+        {owner ? <span className="truncate text-sm text-muted-foreground">{owner}</span> : null}
         {record.sync && record.sync !== 'pending' ? <span className="text-xs text-destructive">{SYNC_TEXT[record.sync]}</span> : null}
+        {exchange ? <span className={`text-xs ${record.exchange?.state === 'sending' ? 'text-muted-foreground' : 'text-destructive'}`}>{exchange}</span> : null}
         {record.releaseQuestion ? <span className="text-sm text-warning">YK&apos;dan çıktı. Adres bırakılsın mı?</span> : null}
         {detail ? <span className="text-xs text-muted-foreground">{detail}</span> : null}
+        {reassignments.map((reassignment) => (
+          <span key={reassignment.id} className="text-xs text-foreground">
+            {reassignmentText(reassignment, records)}
+          </span>
+        ))}
       </div>
       {overflow.length > 0 ? <OverflowActions actions={overflow} size="sm" aria-label={`${record.address} işlemleri`} className="justify-start md:justify-end" /> : null}
     </li>
@@ -311,7 +391,7 @@ function ReassignDialog({
   const [successor, setSuccessor] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const items = successors.map((record) => ({ value: record.ownerSub, label: record.address }));
+  const items = successors.map((record) => ({ value: record.ownerSub, label: record.ownerName ? `${record.ownerName} (${record.address})` : record.address }));
 
   const save = async () => {
     if (!successor) return;
@@ -320,7 +400,7 @@ function ReassignDialog({
     const outcome = await reassignMail(leaver.ownerSub, successor);
     setSaving(false);
     if (!outcome.ok) return setFailure(addressFailureText(outcome));
-    const to = items.find((item) => item.value === successor)?.label ?? '';
+    const to = successors.find((record) => record.ownerSub === successor)?.address ?? '';
     onDone(outcome.id, `${outcome.assigned} ileti ${to} adresine devredildi.`);
   };
 
@@ -329,11 +409,11 @@ function ReassignDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>İletileri devret</DialogTitle>
-          <DialogDescription>{leaver.address}: kişinin bütün postaları seçilen kişiye atanır.</DialogDescription>
+          <DialogDescription>{named(leaver)}: kişinin bütün postaları seçilen kişiye atanır.</DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-3">
           <Field label="Kime">
-            <Combobox items={items} value={successor} onValueChange={setSuccessor} placeholder="Adres ara" emptyText="Etkin adres yok." aria-label="Kime" />
+            <Combobox items={items} value={successor} onValueChange={setSuccessor} placeholder="Ad ya da adres" emptyText="Etkin adres yok." aria-label="Kime" />
           </Field>
           {failure ? (
             <Notice tone="warning" role="alert">

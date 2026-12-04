@@ -31,6 +31,8 @@ const SCREENS: { name: string; profile: Profile | null; path: string; ready: (pa
     ready: (page) => page.getByRole("list", { name: "İletiler" }).filter({ visible: true }).getByRole("listitem").first(),
   },
   { name: "Adresler", profile: "yk", path: "/addresses", ready: (page) => page.getByRole("heading", { name: "Adresler", level: 1 }) },
+  // DK's read-only Adresler: the owners' names, the open reassignment and the failed Exchange command as text.
+  { name: "Adresler (DK)", profile: "dk", path: "/addresses", ready: (page) => page.getByRole("list", { name: "Adresler" }).getByRole("listitem").first() },
   {
     // The window over the list: a Member found and chosen, the address filled in and found wrong.
     name: "Adresler: Adres ver",

@@ -42,9 +42,15 @@ test("DK reads the whole of Adresler and changes nothing: no button, no write se
   await expect(list.getByRole("listitem").first()).toBeVisible();
   // Every row is there, the open release question too (this test runs before YK answers it), and no row has a button.
   await expect(row(page, "can.ozturk@yildizskylab.com").getByText("YK'dan çıktı. Adres bırakılsın mı?")).toBeVisible();
+  // The owners' names, the open reassignment and the failed Exchange command are read too.
+  await expect(row(page, "can.ozturk@yildizskylab.com").getByText("Can Öztürk", { exact: true })).toBeVisible();
+  await expect(row(page, "eski.uye@yildizskylab.com").getByText(/^Postası devredildi: Ayşe Yılmaz \(ayse\.yilmaz@yildizskylab\.com\), 2 ileti/)).toBeVisible();
+  await expect(row(page, "mert.demir@yildizskylab.com").getByText("Exchange'e eklenemedi: adres Exchange'te başka bir alıcıda")).toBeVisible();
   await expect(list.getByRole("button")).toHaveCount(0);
-  for (const name of ["Adres ver", "Bırak", "Kalsın", "Geri ver", "İletileri devret", "Exchange'te eklendi", "Atamayı geri al"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
-  await page.getByRole("searchbox", { name: "Adres ara" }).fill("ece");
+  for (const name of ["Adres ver", "Bırak", "Kalsın", "Geri ver", "İletileri devret", "Exchange'te eklendi", "Atamayı geri al", "Devri geri al", "Exchange'e yeniden gönder"]) {
+    await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+  }
+  await page.getByRole("searchbox", { name: "Adres ya da ad ara" }).fill("ece");
   await expect(list.getByRole("listitem")).toHaveCount(1);
 
   // Reading the plan is reading.
@@ -128,6 +134,16 @@ test("YK sees every address with the strip, the filters and what each row waits 
   await expect(can.getByText("YK'dan çıktı. Adres bırakılsın mı?")).toBeVisible();
   await expect(row(page, "selim.tas@yildizskylab.com").getByText("Hesaba yazılıyor")).toBeVisible();
   await expect(row(page, "eski.uye@yildizskylab.com")).toContainText("Karantina bitişi: 2 Kas 2027");
+  // Each row names its owner; an erased one is said so, one core gives no name for shows the address alone.
+  await expect(row(page, "selim.tas@yildizskylab.com").getByText("Selim Taş", { exact: true })).toBeVisible();
+  await expect(row(page, "eski.sayman@yildizskylab.com").getByText("Silinmiş kullanıcı", { exact: true })).toBeVisible();
+  // The search finds a name, Turkish letters or not.
+  const search = page.getByRole("searchbox", { name: "Adres ya da ad ara" });
+  await search.fill("selim tas");
+  await expect(page.getByRole("list", { name: "Adresler" }).getByRole("listitem")).toHaveCount(1);
+  await search.fill("Öztürk");
+  await expect(row(page, "can.ozturk@yildizskylab.com")).toBeVisible();
+  await search.fill("");
 
   await page.getByRole("radio", { name: /^Karar bekleyen/ }).or(page.getByRole("button", { name: /^Karar bekleyen/ })).first().click();
   await expect(page.getByRole("list", { name: "Adresler" }).getByRole("listitem")).toHaveCount(1);
@@ -135,7 +151,7 @@ test("YK sees every address with the strip, the filters and what each row waits 
   await expect.poll(async () => (await changes(page)).some((c) => c.action === "release-question keep" && c.address === "can.ozturk@yildizskylab.com")).toBe(true);
   await expect(page.getByText("Eşleşen adres yok")).toBeVisible();
 
-  await page.getByRole("searchbox", { name: "Adres ara" }).fill("ece.kaya");
+  await page.getByRole("searchbox", { name: "Adres ya da ad ara" }).fill("ece.kaya");
   await page.getByRole("radio", { name: "Tümü" }).or(page.getByRole("button", { name: "Tümü" })).first().click();
   await expect(page.getByRole("list", { name: "Adresler" }).getByRole("listitem")).toHaveCount(1);
 });
@@ -148,6 +164,7 @@ test("the alias added in Exchange makes a pending address active; a released one
   await ece.getByRole("button", { name: "Exchange'te eklendi" }).click();
   await confirm(page, "Exchange'te eklendi mi?", "Exchange'te eklendi");
   await expect(ece.getByText("Etkin", { exact: true })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "ece.kaya@yildizskylab.com etkin." })).toBeVisible();
 
   const sayman = row(page, "eski.sayman@yildizskylab.com");
   // The person was erased: the address is never given back to them.
@@ -166,15 +183,47 @@ test("a leaver's mail goes to a successor and can be taken back", async ({ page,
   await row(page, "ayrilan.uye@yildizskylab.com").getByRole("button", { name: "İletileri devret" }).click();
   const dialog = page.getByRole("dialog", { name: "İletileri devret" });
   await dialog.getByRole("combobox", { name: "Kime" }).fill("selim");
-  await page.getByRole("option", { name: "selim.tas@yildizskylab.com" }).click();
+  await page.getByRole("option", { name: /^Selim Taş \(selim\.tas@yildizskylab\.com\)/ }).click();
   await dialog.getByRole("button", { name: "Devret" }).click();
   await expect(page.getByText("3 ileti selim.tas@yildizskylab.com adresine devredildi.")).toBeVisible();
   expect((await changes(page)).filter((c) => c.action === "reassign").at(-1)).toMatchObject({
     from_sub: "3f4a5b6c-7d8e-4f9a-0b1c-2d3e4f5a6b7c",
     to_sub: "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a",
   });
+  // The row says where the mail went, for as long as it stays given.
+  const leaver = row(page, "ayrilan.uye@yildizskylab.com");
+  await expect(leaver.getByText(/^Postası devredildi: Selim Taş \(selim\.tas@yildizskylab\.com\), 3 ileti/)).toBeVisible();
   await page.getByRole("button", { name: "Geri al", exact: true }).click();
   await expect.poll(async () => (await changes(page)).some((c) => c.action === "revoke 9")).toBe(true);
+  await expect(page.getByRole("status").filter({ hasText: "Devir geri alındı." })).toBeVisible();
+  await expect(leaver.getByText(/^Postası devredildi/)).toHaveCount(0);
+});
+
+test("a reassignment made earlier is listed under its filter and taken back from the leaver's row", async ({ page, signIn }) => {
+  await signIn("yk");
+  await page.goto("/addresses");
+  await page.getByRole("radio", { name: /^Postası devredilen/ }).or(page.getByRole("button", { name: /^Postası devredilen/ })).first().click();
+  const list = page.getByRole("list", { name: "Adresler" });
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+  const eski = row(page, "eski.uye@yildizskylab.com");
+  await expect(eski.getByText(/^Postası devredildi: Ayşe Yılmaz \(ayse\.yilmaz@yildizskylab\.com\), 2 ileti, 2 Ara 2026$/)).toBeVisible();
+  await eski.getByRole("button", { name: "Devri geri al" }).click();
+  await confirm(page, "Devir geri alınsın mı?", "Devri geri al");
+  await expect.poll(async () => (await changes(page)).some((c) => c.action === "revoke 7")).toBe(true);
+  await expect(page.getByRole("status").filter({ hasText: "eski.uye@yildizskylab.com: devir geri alındı." })).toBeVisible();
+  await expect(page.getByText("Eşleşen adres yok")).toBeVisible();
+});
+
+test("auto mode: a failed Exchange command is said on the row and sent again", async ({ page, signIn }) => {
+  await signIn("yk");
+  await page.goto("/addresses");
+  const mert = row(page, "mert.demir@yildizskylab.com");
+  await expect(mert.getByText("Exchange'e eklenemedi: adres Exchange'te başka bir alıcıda")).toBeVisible();
+  await mert.getByRole("button", { name: "Exchange'e yeniden gönder" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "mert.demir@yildizskylab.com Exchange'e yeniden gönderildi." })).toBeVisible();
+  await expect(mert.getByText("Exchange'e ekleniyor", { exact: true })).toBeVisible();
+  await expect(mert.getByRole("button", { name: "Exchange'e yeniden gönder" })).toHaveCount(0);
+  expect((await changes(page)).map((c) => `${c.action} ${c.address}`)).toContain("exchange-retry mert.demir@yildizskylab.com");
 });
 
 test("Bırak asks first and releases; the Exchange plan downloads as a file", async ({ page, signIn }) => {

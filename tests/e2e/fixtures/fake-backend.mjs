@@ -11,8 +11,9 @@
 //    DELETE (pending), release, release-question, request-removal,
 //    confirm-removed, POST /v1/addresses (given back, or a new one given:
 //    "Adres ver", with GET /v1/members and POST /v1/addresses/suggestions),
-//    exchange-plan, and
-//    POST /v1/team/reassign and …/{id}/revoke. The rows marked `e2eOnly` are
+//    exchange-plan, exchange-retry (auto mode's failed command), and
+//    POST /v1/team/reassign, …/{id}/revoke and GET /v1/team/reassignments
+//    (YK and DK; REASSIGNMENTS). The rows marked `e2eOnly` are
 //    Adresler's to change: GET /v1/people leaves them out, so DK's Kişiler
 //    list stays the same while those tests run.
 //  - "info@ / Sahipsiz" (fake-team.mjs): /v1/team/… for YK, read-only for DK.
@@ -47,18 +48,26 @@ const ROLES = ["skymail:use", "skymail:manage", "skymail:read"];
 // The club addresses, by owner (tests/e2e/fixtures/session.ts PROFILES).
 const SINCE = { assigned_at: "2026-11-28T09:00:00Z", exchange_confirmed_at: "2026-12-01T09:00:00Z", in_yk: true, account_sync: { state: "synced", error_class: null } };
 const ADDRESSES = [
-  { address: "ayse.yilmaz@yildizskylab.com", owner_sub: "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12", state: "active", ...SINCE },
-  { address: "ali.veli@yildizskylab.com", owner_sub: "8d0f5c2e-6b1a-4c3e-9f27-5a1d3b7e9c41", state: "active", ...SINCE, in_yk: false },
+  { address: "ayse.yilmaz@yildizskylab.com", owner_sub: "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12", owner_name: "Ayşe Yılmaz", state: "active", ...SINCE },
+  { address: "ali.veli@yildizskylab.com", owner_sub: "8d0f5c2e-6b1a-4c3e-9f27-5a1d3b7e9c41", owner_name: "Ali Veli", state: "active", ...SINCE, in_yk: false },
   { address: "kagan.kivanc@yildizskylab.com", owner_sub: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", state: "active", ...SINCE, in_yk: null, account_sync: null },
-  { address: "deniz.ak@yildizskylab.com", owner_sub: "3c5e7a9b-2d4f-4b6a-8c0e-1a3b5c7d9e2f", state: "pending", assigned_at: "2026-12-03T10:00:00Z", in_yk: null },
-  { address: "eski.uye@yildizskylab.com", owner_sub: "5f4e3d2c-1b0a-4f9e-8d7c-6b5a4f3e2d1c", state: "released", released_at: "2026-11-02T10:00:00Z", quarantine_until: "2027-11-02T10:00:00Z" },
+  { address: "deniz.ak@yildizskylab.com", owner_sub: "3c5e7a9b-2d4f-4b6a-8c0e-1a3b5c7d9e2f", owner_name: "Deniz Ak", state: "pending", assigned_at: "2026-12-03T10:00:00Z", in_yk: null },
+  { address: "eski.uye@yildizskylab.com", owner_sub: "5f4e3d2c-1b0a-4f9e-8d7c-6b5a4f3e2d1c", owner_name: "Eren Sönmez", state: "released", released_at: "2026-11-02T10:00:00Z", quarantine_until: "2027-11-02T10:00:00Z" },
   // Adresler's own rows (e2eOnly).
-  { e2eOnly: true, address: "can.ozturk@yildizskylab.com", owner_sub: "7a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d", state: "active", ...SINCE, in_yk: false, release_question: { id: 4, opened_at: "2026-12-03T01:00:00Z" }, account_sync: { state: "failed", error_class: "address_taken" } },
-  { e2eOnly: true, address: "selim.tas@yildizskylab.com", owner_sub: "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a", state: "active", ...SINCE, account_sync: { state: "pending", error_class: null } },
-  { e2eOnly: true, address: "ece.kaya@yildizskylab.com", owner_sub: "2e3f4a5b-6c7d-4e8f-9a0b-1c2d3e4f5a6b", state: "pending", assigned_at: "2026-12-04T08:00:00Z", in_yk: true },
-  { e2eOnly: true, address: "ayrilan.uye@yildizskylab.com", owner_sub: "3f4a5b6c-7d8e-4f9a-0b1c-2d3e4f5a6b7c", state: "released", released_at: "2026-12-01T10:00:00Z", quarantine_until: "2027-12-01T10:00:00Z" },
+  { e2eOnly: true, address: "can.ozturk@yildizskylab.com", owner_sub: "7a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d", owner_name: "Can Öztürk", state: "active", ...SINCE, in_yk: false, release_question: { id: 4, opened_at: "2026-12-03T01:00:00Z" }, account_sync: { state: "failed", error_class: "address_taken" } },
+  { e2eOnly: true, address: "selim.tas@yildizskylab.com", owner_sub: "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a", owner_name: "Selim Taş", state: "active", ...SINCE, account_sync: { state: "pending", error_class: null } },
+  { e2eOnly: true, address: "ece.kaya@yildizskylab.com", owner_sub: "2e3f4a5b-6c7d-4e8f-9a0b-1c2d3e4f5a6b", owner_name: "Ece Kaya", state: "pending", assigned_at: "2026-12-04T08:00:00Z", in_yk: true },
+  { e2eOnly: true, address: "ayrilan.uye@yildizskylab.com", owner_sub: "3f4a5b6c-7d8e-4f9a-0b1c-2d3e4f5a6b7c", owner_name: "Tuna Ersoy", state: "released", released_at: "2026-12-01T10:00:00Z", quarantine_until: "2027-12-01T10:00:00Z" },
   { e2eOnly: true, address: "eski.sayman@yildizskylab.com", owner_sub: "00000000-0000-4000-8000-000000000000", state: "available", released_at: "2025-11-01T10:00:00Z", removal_requested_at: "2026-12-02T10:00:00Z", removal_requested_by: "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12" },
+  // Auto mode: the Exchange worker could not add the alias (exchange-retry sends it again).
+  { e2eOnly: true, address: "mert.demir@yildizskylab.com", owner_sub: "6b7c8d9e-0f1a-4b2c-8d3e-4f5a6b7c8d9e", owner_name: "Mert Demir", state: "pending", assigned_at: "2026-12-04T09:00:00Z", in_yk: true, exchange: { state: "failed", reason: "address_in_use" } },
 ];
+// The leavers' mail given to successors (POST /v1/team/reassign): one open
+// since before the tests, from eski.uye to Ayşe; a new one gets id 9 on.
+const REASSIGNMENTS = [
+  { id: 7, from_sub: "5f4e3d2c-1b0a-4f9e-8d7c-6b5a4f3e2d1c", to_sub: "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12", to_address: "ayse.yilmaz@yildizskylab.com", assigned_by: "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12", assigned_at: "2026-12-02T10:00:00Z", revoked_by: null, revoked_at: null, messages: 2 },
+];
+let nextReassignment = 9;
 // The Members core finds by name for "Adres ver" (GET /v1/members); none is
 // in session.ts PROFILES but Ayşe, whose address the window then names.
 const MEMBERS = [
@@ -150,6 +159,11 @@ function addressChange(req, res, url) {
       remove: ADDRESSES.filter((a) => a.removal_requested_at && !a.removed_at && a.state !== "removed").map(({ address, state, removal_requested_at }) => ({ address, state, removal_requested_at })),
     });
   }
+  if (url.pathname === "/v1/team/reassignments" && req.method === "GET") {
+    if (!yk && !who.roles.includes("skymail:read")) return json(res, 403, { code: "server.forbidden", status: 403 });
+    const state = url.searchParams.get("state");
+    return json(res, 200, REASSIGNMENTS.filter((r) => !state || (state === "open") === (r.revoked_at === null)).sort((a, b) => b.id - a.id));
+  }
   if (!yk) {
     log.denied.push({ sub: who.c.sub, method: req.method, path: url.pathname });
     return json(res, 403, { code: "server.forbidden", status: 403 });
@@ -169,10 +183,18 @@ function addressChange(req, res, url) {
       if (ADDRESSES.some((a) => a.owner_sub === body.from_sub && (a.state === "active" || a.state === "pending"))) return problem(409, "mail.person_still_active");
       if (!ADDRESSES.some((a) => a.owner_sub === body.to_sub && a.state === "active")) return problem(409, "mail.assignee_not_active");
       log.changes.push({ sub: "addresses", by: who.c.sub, action: "reassign", from_sub: body.from_sub, to_sub: body.to_sub });
-      return json(res, 200, { id: 9, assigned: 3 });
+      const to = ADDRESSES.find((a) => a.owner_sub === body.to_sub && a.state === "active");
+      const id = nextReassignment++;
+      REASSIGNMENTS.push({ id, from_sub: body.from_sub, to_sub: body.to_sub, to_address: to.address, assigned_by: who.c.sub, assigned_at: new Date().toISOString(), revoked_by: null, revoked_at: null, messages: 3 });
+      return json(res, 200, { id, assigned: 3 });
     }
     const revoke = /^\/v1\/team\/reassign\/(\d+)\/revoke$/.exec(url.pathname);
-    if (revoke && req.method === "POST") return done(null, `revoke ${revoke[1]}`);
+    if (revoke && req.method === "POST") {
+      const open = REASSIGNMENTS.find((r) => r.id === Number(revoke[1]) && r.revoked_at === null);
+      if (!open) return problem(404, "mail.reassignment_not_found");
+      Object.assign(open, { revoked_by: who.c.sub, revoked_at: new Date().toISOString(), messages: 0 });
+      return done(null, `revoke ${revoke[1]}`);
+    }
     if (url.pathname === "/v1/addresses/suggestions" && req.method === "POST") {
       const given = fold(body.given_name ?? "");
       const family = fold(body.family_name ?? "");
@@ -198,7 +220,7 @@ function addressChange(req, res, url) {
         }
         const member = MEMBERS.find((m) => m.sub === body.owner_sub);
         if (!member) return problem(422, "address.not_a_member", { reason: "not_a_member" });
-        const created = { e2eOnly: true, address: body.address, owner_sub: body.owner_sub, state: "pending", assigned_at: new Date().toISOString(), in_yk: member.in_yk };
+        const created = { e2eOnly: true, address: body.address, owner_sub: body.owner_sub, owner_name: `${member.given_name} ${member.family_name}`, state: "pending", assigned_at: new Date().toISOString(), in_yk: member.in_yk };
         ADDRESSES.push(created);
         log.changes.push({ sub: "addresses", by: who.c.sub, action: "give", address: created.address, owner_sub: created.owner_sub });
         return json(res, 201, shown(created));
@@ -209,7 +231,7 @@ function addressChange(req, res, url) {
       Object.assign(row, { owner_sub: body.owner_sub, state: row.state === "removed" ? "pending" : "active", released_at: undefined, quarantine_until: undefined });
       return done(row, "assign");
     }
-    const m = /^\/v1\/addresses\/([^/]+)(?:\/(confirm-exchange|release|release-question|request-removal|confirm-removed))?$/.exec(url.pathname);
+    const m = /^\/v1\/addresses\/([^/]+)(?:\/(confirm-exchange|release|release-question|request-removal|confirm-removed|exchange-retry))?$/.exec(url.pathname);
     const row = m && ADDRESSES.find((a) => a.address === decodeURIComponent(m[1]));
     if (!m) return res.writeHead(404).end();
     if (!row) return problem(404, "address.not_found");
@@ -236,6 +258,10 @@ function addressChange(req, res, url) {
         if (row.state !== "released" && row.state !== "available") return wrong();
         row.removal_requested_at ??= new Date().toISOString();
         return done(row, "request-removal");
+      case "POST exchange-retry":
+        if (row.exchange?.state !== "failed" && row.exchange?.state !== "expired") return problem(409, "address.no_exchange_work");
+        row.exchange = { state: "pending", reason: null };
+        return done(row, "exchange-retry");
       case "POST confirm-removed":
         if (!row.removal_requested_at) return wrong();
         Object.assign(row, { state: "removed", removed_at: new Date().toISOString() });

@@ -3,7 +3,7 @@ import { cache } from 'react';
 import type { MailMessage, MailView, MessageSummary } from '@/components/mail/types';
 import { initiallyExpanded } from '@/components/mail/thread-state';
 import { can, type MailScope } from '@/lib/access';
-import { addressRecordsFrom, type AddressRecord } from '@/lib/address-admin';
+import { addressRecordsFrom, reassignmentsFrom, type AddressRecord, type OpenReassignment } from '@/lib/address-admin';
 import { pageAccess } from '@/lib/access-server';
 import { callBackend, type BackendFailure } from '@/lib/api/backend';
 import {
@@ -179,6 +179,18 @@ export async function loadAssignable(): Promise<string[]> {
     .filter((row): row is { address: string; state: string } => Boolean(row) && typeof row.address === 'string' && row.state === 'active')
     .map((row) => row.address)
     .sort((a, b) => a.localeCompare(b, 'tr'));
+}
+
+/**
+ * The open reassignments (GET /v1/team/reassignments?state=open) for
+ * "Adresler": the leavers' mail given to successors, so each can be taken
+ * back later too. YK and DK (DK reads); null when they cannot be read.
+ */
+export async function loadOpenReassignments(): Promise<OpenReassignment[] | null> {
+  const access = await pageAccess();
+  if (!access || !can(access, 'addresses')) return null;
+  const result = await call<unknown>('/v1/team/reassignments?state=open&limit=100');
+  return result.ok ? reassignmentsFrom(result.data) : null;
 }
 
 /** Every club address (GET /v1/addresses) for "Adresler"; null when they cannot be read or the caller is not YK. */
