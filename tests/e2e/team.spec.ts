@@ -94,7 +94,8 @@ test("YK replies as info@ from the team box; the draft is the team's", async ({ 
   await expect(pane(page).getByRole("heading", { name: "Yanıtla", level: 2 })).toBeVisible();
   const from = page.getByRole("combobox", { name: "Kimden" });
   await expect(from).toContainText("info@yildizskylab.com");
-  await page.getByRole("textbox", { name: "İleti metni" }).click();
+  // The caret waits at the start of the text, above info@'s signature (another test may have set one).
+  await expect(page.getByRole("textbox", { name: "İleti metni" })).toBeFocused();
   await page.keyboard.type("Teşekkürler, duyuruyu güncelledik.");
   await expect
     .poll(async () => (await backendLog(page)).drafts.filter((c) => c.sub === "team" && c.action === "create" && c.request?.answers?.message_id === 2004).length, { timeout: 15_000 })
@@ -108,7 +109,16 @@ test("a team draft is YK's together; DK reads it and the box, and changes nothin
   await signIn("yk");
   await page.goto("/team/open?thread=202");
   await pane(page).getByRole("button", { name: "İlet", exact: true }).click();
-  await page.getByRole("textbox", { name: "İleti metni" }).click();
+  const body = page.getByRole("textbox", { name: "İleti metni" });
+  await body.click();
+  // At the start of the text, above info@'s signature (another test may have set one).
+  await body.evaluate((editor) => {
+    const range = document.createRange();
+    range.setStart(editor, 0);
+    range.collapse(true);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+  });
   await page.keyboard.type("DK okusun diye taslak.");
   await expect
     .poll(async () => (await backendLog(page)).drafts.filter((c) => c.sub === "team" && c.action === "create" && c.request?.answers?.message_id === 2002).length, { timeout: 15_000 })
