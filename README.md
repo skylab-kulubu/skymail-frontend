@@ -392,7 +392,7 @@ Eksik zorunlu değişkenle production süreci başlamaz (`src/instrumentation-no
 
 ## Katkı
 
-- Her değişiklik main'e PR'la girer; doğrudan push yok. Zorunlu denetim `checks`; `CODEOWNERS` her dosyayı `@yustyy`'ye bağlar. PR'lar squash ile birleşir.
+- Her değişiklik main'e PR'la girer; doğrudan push yok. Zorunlu denetim `checks`; kod sahibi `.github/CODEOWNERS`'ta. PR'lar squash ile birleşir.
 - Dal adları işe göre: `bilet-<no>-<konu>`, `feat/<konu>`, `fix/<konu>`.
 - Commit ve PR başlıkları Türkçe, kısa, bileti anar (ör. "Yanıt, ilet, taslak ve imza (bilet 24)"). Kod yorumları İngilizce, arayüz metni Türkçe.
 - skynotify-frontend'den kopyalanan ya da uyarlanan dosyanın başındaki kaynak commit ve telif satırı korunur; yeni kopyada `THIRD_PARTY_NOTICES.md`'ye eklenir.
