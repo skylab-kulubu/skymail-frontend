@@ -4,8 +4,9 @@ import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AppRouterContext, type AppRouterInstance } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { SkylcnProvider, TooltipProvider } from '@skylab-kulubu/skylcn-ui';
+import { draftFrom } from '@/lib/drafts';
 import { EMPTY_QUERY } from '@/lib/mail-query';
-import { bulkActionsFor, MailboxView, type MailActions, type MailboxViewProps } from './MailboxView';
+import { bulkActionsFor, MailboxView, type MailActions, type MailboxCompose, type MailboxViewProps } from './MailboxView';
 import { activeFilters } from './MailFilters';
 import type { MailMessage, MessageSummary } from './types';
 
@@ -51,6 +52,7 @@ const message: MailMessage = {
 };
 
 const actions: MailActions = { change: async () => ({ ok: true }), emptyTrash: async () => ({ ok: true }) };
+const compose: MailboxCompose = { box: 'personal', fromOptions: [{ address: 'ayse.yilmaz@yildizskylab.com' }], signatures: {} };
 
 const props = (patch: Partial<MailboxViewProps> = {}): MailboxViewProps => ({
   label: 'Gelen',
@@ -79,11 +81,33 @@ describe('a mail view', () => {
     const inbox = render(<MailboxView {...props({ actions })} />);
     for (const label of ['Arşivle', 'Çöpe at', 'Yıldızla', 'Okunmadı yap', 'Tümünü seç', 'Yıldız: ']) assert.ok(inbox.includes(label), label);
     assert.ok(!inbox.includes('Salt okur'));
-    // Replying comes with the writing window (ticket 24).
-    assert.ok(!inbox.includes('>Yanıtla<'));
+    // Without whom to send as (no active address) there is no writing window, so no reply.
+    assert.ok(!inbox.includes('Yanıtla'));
     const trash = render(<MailboxView {...props({ view: 'trash', path: '/trash', actions })} />);
     assert.ok(trash.includes('Çöpü boşalt'));
     assert.ok(trash.includes('Çöpten çıkar'));
+  });
+
+  it('offers Yanıtla, Tümünü yanıtla and İlet with the writing window, never to DK', () => {
+    const own = render(<MailboxView {...props({ actions, compose })} />);
+    for (const label of ['Yanıtla', 'Tümünü yanıtla', 'İlet']) assert.ok(own.includes(label), label);
+    const dk = render(<MailboxView {...props({ view: 'inbox', path: '/people/s/inbox' })} />);
+    for (const label of ['Yanıtla', 'Tümünü yanıtla', 'İlet']) assert.ok(!dk.includes(`>${label}<`) && !dk.includes(`"${label}"`), label);
+  });
+
+  it('lists drafts without selection, star or filters, and opens the one the address names in the writing window', () => {
+    const draft = draftFrom({ id: 12, revision: 2, from: 'ayse.yilmaz@yildizskylab.com', to: [{ address: 'ece@ornek.com' }], subject: 'Bütçe', kind: 'new', body: { content_type: 'html', content: '<p>Merhaba</p>' }, attachments: [] })!;
+    const list = { items: [{ ...row, id: '12', draft: true, unread: false, to: [{ address: 'ece@ornek.com' }] }], total: 1, page: 1, pageSize: 50 };
+    const html = render(
+      <MailboxView {...props({ view: 'drafts', label: 'Taslaklar', path: '/drafts', query: { ...EMPTY_QUERY, draft: '12' }, list, conversation: null, actions, compose, draft })} />,
+    );
+    assert.ok(html.includes('Kime: ece@ornek.com'));
+    assert.ok(html.includes('Yeni posta'), 'the window titled by the draft');
+    assert.ok(html.includes('value="Bütçe"'), 'the draft’s subject in the window');
+    assert.ok(html.includes('Taslağı sil'));
+    assert.ok(!html.includes('Tümünü seç') && !html.includes('Yıldız: ') && !html.includes('Süz'));
+    const missing = render(<MailboxView {...props({ view: 'drafts', path: '/drafts', query: { ...EMPTY_QUERY, draft: '99' }, list, conversation: null, actions, compose, draftFailure: 404 })} />);
+    assert.ok(missing.includes('Taslak bulunamadı.'));
   });
 
   it('writes the subject, preview and names as text, never as markup', () => {

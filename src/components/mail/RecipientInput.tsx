@@ -145,7 +145,7 @@ export function RecipientInput({ label, value, onChange, known = [], trailing, a
               setOpen(false);
               if (text.trim()) commit(text);
             }}
-            className="h-7 min-w-32 flex-1 bg-transparent text-sm text-foreground outline-hidden placeholder:text-subtle-foreground"
+            className="h-7 min-w-16 flex-1 sm:min-w-32 bg-transparent text-sm text-foreground outline-hidden placeholder:text-subtle-foreground"
           />
         </div>
         {trailing}

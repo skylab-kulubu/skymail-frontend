@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { E2E_BACKEND_PORT } from "./fixtures/env";
+import { E2E_BACKEND_PORT, E2E_BACKEND_URL } from "./fixtures/env";
+import { PROFILES } from "./fixtures/session";
 
 /** Every write control the shell or a mail page could draw (bilet 22: DK never gets one). */
 const WRITE_CONTROL =
@@ -129,6 +130,16 @@ test("someone with neither a role nor an address gets the 403 page", async ({ pa
     await expect(page.getByRole("link", { name: "Gelen", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Çıkış yap" })).toBeVisible();
   }
+});
+
+test("Çıkış yap ends the Keycloak session from the server too, and the session cookie goes", async ({ page, signIn, context }) => {
+  await signIn("outsider");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Çıkış yap" }).click();
+  await expect
+    .poll(async () => ((await (await page.request.get(`${E2E_BACKEND_URL}/__log`)).json()) as { logouts: { sub: string }[] }).logouts.filter((l) => l.sub === PROFILES.outsider.sub).length)
+    .toBe(1);
+  await expect.poll(async () => (await context.cookies()).filter((cookie) => cookie.name.startsWith("authjs.session-token")).length).toBe(0);
 });
 
 test("the top bar's search searches the view on screen", async ({ page, signIn }) => {

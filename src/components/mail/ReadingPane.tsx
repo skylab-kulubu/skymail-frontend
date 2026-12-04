@@ -94,7 +94,7 @@ export function ReadingPane({ messages, subject, state, onAction, hint, assigned
       <header className="flex flex-col gap-2 border-b border-border px-4 py-3">
         <div className="flex min-w-0 items-start gap-2">
           {onBack ? <IconButton icon={ArrowLeft} label="Listeye dön" variant="ghost" size="icon-sm" onClick={onBack} className="-ml-1 lg:hidden" /> : null}
-          <h2 id={headingId} className="min-w-0 flex-1 pt-0.5 text-lg leading-snug font-semibold tracking-tight text-foreground-strong break-words">
+          <h2 id={headingId} tabIndex={-1} data-reading-pane-title="" className="min-w-0 flex-1 pt-0.5 text-lg leading-snug font-semibold tracking-tight text-foreground-strong break-words">
             {title}
           </h2>
         </div>

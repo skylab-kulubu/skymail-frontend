@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { backendListPath, EMPTY_QUERY, filterCount, mailHref, pageCount, parseMailQuery } from './mail-query';
+import { backendDraftsPath, backendListPath, EMPTY_QUERY, filterCount, mailHref, pageCount, parseMailQuery } from './mail-query';
 
 describe("a view's state in its address", () => {
   it('reads the search, the filters, the page and the open conversation', () => {
@@ -18,12 +18,20 @@ describe("a view's state in its address", () => {
       before: '2026-12-04',
       page: 2,
       thread: '7',
+      draft: undefined,
     });
   });
 
+  it('reads the draft open in the drafts view, a positive whole number only', () => {
+    assert.equal(parseMailQuery(new URLSearchParams('draft=12')).draft, '12');
+    for (const bad of ['0', '-1', '12a', '1'.repeat(16)]) assert.equal(parseMailQuery(new URLSearchParams(`draft=${bad}`)).draft, undefined, bad);
+    assert.equal(mailHref('/drafts', { ...EMPTY_QUERY, page: 2, draft: '12' }), '/drafts?page=2&draft=12');
+    assert.equal(backendDraftsPath('/v1/me', { ...EMPTY_QUERY, page: 3 }), '/v1/me/drafts?page=3&page_size=50');
+  });
+
   it('leaves out anything malformed instead of sending it on', () => {
-    const query = parseMailQuery({ q: 'x'.repeat(501), from: 'ş'.repeat(101), after: '2026-13-01', before: '3 Aralık', page: '-1', thread: '7; drop', unread: 'evet' });
-    assert.deepEqual(query, { ...EMPTY_QUERY, q: undefined, from: undefined, to: undefined, after: undefined, before: undefined, thread: undefined });
+    const query = parseMailQuery({ q: 'x'.repeat(501), from: 'ş'.repeat(101), after: '2026-13-01', before: '3 Aralık', page: '-1', thread: '7; drop', draft: '../1', unread: 'evet' });
+    assert.deepEqual(query, { ...EMPTY_QUERY, q: undefined, from: undefined, to: undefined, after: undefined, before: undefined, thread: undefined, draft: undefined });
     assert.equal(parseMailQuery({ page: ['3', '4'] }).page, 3);
   });
 

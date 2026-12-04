@@ -13,7 +13,7 @@ import { Bold, Italic, Link2, List, Paperclip, Send, Trash2, X, type LucideIcon 
 import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import type { ParsedRecipient } from './addresses';
 import { AttachmentChip, type AttachmentChipStatus } from './AttachmentChip';
-import { draftProblems, draftProblemText, sanitizeEditorHtml, sanitizeSignature, signatureBlock, type ComposerDraft } from './compose';
+import { draftProblems, draftProblemText, sanitizeEditorHtml, sanitizeSignature, signatureBlock, textAsHtml, type ComposerDraft } from './compose';
 import { fullAddress } from './format';
 import { RecipientInput } from './RecipientInput';
 import type { MailAddress } from './types';
@@ -37,6 +37,7 @@ export type ComposerProps = Readonly<{
    * Where the draft starts. `bodyHtml` is untrusted HTML (a quoted message, a
    * draft read back): the window keeps only text, lines, emphasis, links,
    * quotes and lists of it (sanitizeEditorHtml) before it reaches the page.
+   * Without it the text starts empty with the sender's signature under it.
    */
   initial: Partial<Omit<ComposerDraft, 'bodyHtml'>> & { from: string; bodyHtml?: string };
   /** Signatures by sender address (SPEC §7.2); the body's signature follows Kimden. */
@@ -46,6 +47,8 @@ export type ComposerProps = Readonly<{
   /** Every change; the page saves the draft every few seconds (SPEC §7.3). */
   onChange?: (draft: ComposerDraft) => void;
   saveState?: SaveState;
+  /** Why the last save failed, beside the title until the next one. */
+  saveError?: ReactNode;
   attachments?: readonly ComposerAttachment[];
   onAddFiles?: (files: File[]) => void;
   onRemoveAttachment?: (id: string) => void;
@@ -54,6 +57,10 @@ export type ComposerProps = Readonly<{
   sending?: boolean;
   /** What the page has to say above the send button: how a send went, a limit passed. */
   notice?: ReactNode;
+  /** A reply's text starts with the caret at its beginning (the recipients are given). */
+  focusBody?: boolean;
+  /** Under the text: what a reply or a forward answers, read only (it is quoted when the message is sent). */
+  quoted?: ReactNode;
   /** Deletes the draft for good (SPEC §10: from Graph too), after a question. */
   onDiscard?: () => void | Promise<void>;
   onClose?: () => void;
@@ -93,6 +100,7 @@ export function Composer({
   known = [],
   onChange,
   saveState = 'idle',
+  saveError,
   attachments = [],
   onAddFiles,
   onRemoveAttachment,
@@ -102,6 +110,8 @@ export function Composer({
   notice,
   onDiscard,
   onClose,
+  focusBody = false,
+  quoted,
 }: ComposerProps) {
   const id = useId();
   const [from, setFrom] = useState(initial.from);
@@ -138,10 +148,19 @@ export function Composer({
   };
 
   // The text is the editor's own once it is on screen: set once, then read back on every input.
+  // A text the window starts with (a draft read back) has its signature in it already.
   useEffect(() => {
     if (!editor.current) return;
-    const body = initial.bodyHtml ? sanitizeEditorHtml(initial.bodyHtml) : '<div><br></div>';
-    editor.current.innerHTML = `${body}${signatureBlock(signatures[firstFrom.current])}`;
+    editor.current.innerHTML = initial.bodyHtml !== undefined ? sanitizeEditorHtml(initial.bodyHtml) || '<div><br></div>' : `<div><br></div>${signatureBlock(signatures[firstFrom.current])}`;
+    if (focusBody) {
+      editor.current.focus();
+      const range = document.createRange();
+      range.setStart(editor.current, 0);
+      range.collapse(true);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    }
     // Only the first render's body and signature belong here; later changes are the editor's.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -172,7 +191,13 @@ export function Composer({
     event.preventDefault();
     setDropping(false);
     const dropped = Array.from(event.dataTransfer.files);
-    if (dropped.length > 0) onAddFiles?.(dropped);
+    if (dropped.length > 0) addFiles(dropped);
+  };
+
+  // A file is a change too: the page hears what the window says first, so a draft made for the file carries it.
+  const addFiles = (picked: File[]) => {
+    changed({});
+    onAddFiles?.(picked);
   };
 
   const attachmentBytes = attachments.reduce((sum, attachment) => sum + attachment.size, 0);
@@ -287,7 +312,7 @@ export function Composer({
         <h2 id={`${id}-title`} className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground-strong">
           {title}
         </h2>
-        <SaveStatus state={saveState} />
+        <SaveStatus state={saveState} error={saveError} />
         {onClose ? <IconButton icon={X} label="Kapat" variant="ghost" size="icon-sm" onClick={onClose} /> : null}
       </header>
 
@@ -368,6 +393,15 @@ export function Composer({
         contentEditable
         suppressContentEditableWarning
         onInput={() => changed({ bodyHtml: editor.current?.innerHTML ?? '' })}
+        // Pasted HTML goes through the editor's allow-list: no style, image or script from another page.
+        onPaste={(event) => {
+          const html = event.clipboardData.getData('text/html');
+          const text = event.clipboardData.getData('text/plain');
+          if (!html && !text) return;
+          event.preventDefault();
+          document.execCommand('insertHTML', false, html ? sanitizeEditorHtml(html) : textAsHtml(text));
+          changed({ bodyHtml: editor.current?.innerHTML ?? '' });
+        }}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
             event.preventDefault();
@@ -376,6 +410,8 @@ export function Composer({
         }}
         className="min-h-48 flex-1 overflow-y-auto px-3 py-3 text-sm leading-relaxed text-foreground outline-hidden [&_a]:text-skylab-300 [&_a]:underline [&_[data-signature]]:mt-4 [&_[data-signature]]:text-muted-foreground [&_ul]:list-disc [&_ul]:pl-5"
       />
+
+      {quoted}
 
       {attachments.length > 0 ? (
         <ul aria-label="Ekler" className="flex flex-wrap gap-2 border-t border-border-subtle px-3 py-2">
@@ -419,7 +455,7 @@ export function Composer({
                 onChange={(event) => {
                   const picked = Array.from(event.target.files ?? []);
                   event.target.value = '';
-                  if (picked.length > 0) onAddFiles(picked);
+                  if (picked.length > 0) addFiles(picked);
                 }}
               />
             </>
@@ -436,6 +472,7 @@ export function Composer({
                 destructive
                 actionLabel="Taslağı sil"
                 onAction={onDiscard}
+                failureMessage={(error) => (error instanceof Error ? error.message : 'Taslak silinemedi.')}
               />
             </>
           ) : null}

@@ -8,6 +8,7 @@ import { describe, it } from "node:test";
 import {
   clientRoles,
   createRefreshStore,
+  endKeycloakSession,
   REFRESH_ERROR,
   refreshIfExpiring,
   sessionFromToken,
@@ -73,6 +74,31 @@ describe("the refresh", () => {
     }) as typeof fetch;
     await refreshIfExpiring(token({ expiresAt: 0 }), { ...OPTIONS, now: () => 5, fetch: down, store: createRefreshStore(), log: (line) => lines.push(line) });
     assert.deepEqual(lines, ["SkyMail: token refresh failed status=0 error=TypeError"]);
+  });
+});
+
+describe("signing out", () => {
+  it("ends the Keycloak session from the server with the confidential client and the refresh token", async () => {
+    let seen: { url: string; body: URLSearchParams } | null = null;
+    const fetch = (async (url: string, init?: RequestInit) => {
+      seen = { url, body: new URLSearchParams(String(init?.body)) };
+      return new Response(null, { status: 204 });
+    }) as unknown as typeof globalThis.fetch;
+    const ok = await endKeycloakSession("r1", { issuer: "https://kc/realms/skylab", clientId: "skymail", clientSecret: "s", fetch, log: () => undefined });
+    assert.equal(ok, true);
+    assert.equal(seen!.url, "https://kc/realms/skylab/protocol/openid-connect/logout");
+    assert.deepEqual(Object.fromEntries(seen!.body), { client_id: "skymail", client_secret: "s", refresh_token: "r1" });
+  });
+
+  it("never stops the sign-out: a refusal or no answer is one line without the token", async () => {
+    const lines: string[] = [];
+    const refused = (async () => new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 })) as unknown as typeof globalThis.fetch;
+    assert.equal(await endKeycloakSession("r1", { issuer: "https://kc", clientId: "skymail", clientSecret: "s", fetch: refused, log: (line) => lines.push(line) }), false);
+    const down = (async () => {
+      throw new TypeError("fetch failed");
+    }) as unknown as typeof globalThis.fetch;
+    assert.equal(await endKeycloakSession("r1", { issuer: "https://kc", clientId: "skymail", clientSecret: "s", fetch: down, log: (line) => lines.push(line) }), false);
+    assert.deepEqual(lines, ["SkyMail: keycloak logout failed status=400 error=invalid_grant", "SkyMail: keycloak logout failed status=0 error=TypeError"]);
   });
 });
 

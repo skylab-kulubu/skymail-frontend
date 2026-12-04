@@ -15,8 +15,10 @@ import {
   type BackendThreadPage,
 } from '@/lib/api/mail';
 import { sessionToken } from '@/lib/auth/server-token';
-import { backendListPath, type MailQuery } from '@/lib/mail-query';
+import { draftFrom, draftListFrom, draftSummary, type Draft } from '@/lib/drafts';
+import { backendDraftsPath, backendListPath, PAGE_SIZE, type MailQuery } from '@/lib/mail-query';
 import { backendUrl } from '@/lib/runtime-config';
+import { signatureHtml, signaturesByAddress } from '@/lib/signatures';
 
 /**
  * "Benim postalarım" and DK's reading of it, from skymail-backend (ticket 14):
@@ -60,6 +62,63 @@ export async function loadList(base: string, view: MailView, query: MailQuery): 
     total: page.total ?? 0,
     page: page.page ?? query.page,
     pageSize: page.page_size ?? 50,
+  };
+}
+
+/**
+ * A page of the drafts view (GET …/drafts): the threads list has no drafts
+ * (they are kept apart, ticket 17). The backend says whether a page follows,
+ * not how many there are: the pager offers one more page while it does.
+ */
+export async function loadDrafts(base: string, query: MailQuery): Promise<ListData | Failure> {
+  const result = await call<unknown>(backendDraftsPath(base, query));
+  if (!result.ok) return { failure: result.failure, status: result.status };
+  const page = draftListFrom(result.data);
+  if (!page) return { failure: 'unavailable', status: 502 };
+  return {
+    items: page.items.map(draftSummary),
+    page: page.page,
+    pageSize: PAGE_SIZE,
+    total: (page.page - 1) * PAGE_SIZE + page.items.length + (page.hasMore ? 1 : 0),
+  };
+}
+
+/** One draft opened (GET …/drafts/{id}): what it says, its body and its files. */
+export async function loadDraft(base: string, id: string): Promise<Draft | Failure> {
+  const result = await call<unknown>(`${base}/drafts/${id}`);
+  if (!result.ok) return { failure: result.failure, status: result.status };
+  return draftFrom(result.data) ?? { failure: 'unavailable', status: 502 };
+}
+
+/**
+ * The signatures the writing window may put under the text (SPEC §7.2): the
+ * person's own when they write from their address, info@'s when they may
+ * write as it. A signature that cannot be read is left out: the window
+ * writes without it.
+ */
+export async function loadSignatures(withTeam: boolean): Promise<Record<string, string>> {
+  const access = await pageAccess();
+  if (!access) return {};
+  const own = can(access, 'ownMail') && access.address ? access.address.address : null;
+  const [mine, team] = await Promise.all([
+    own ? call<unknown>('/v1/me/signature') : null,
+    withTeam && can(access, 'teamWrite') ? call<unknown>('/v1/team/signature') : null,
+  ]);
+  return signaturesByAddress(own && mine?.ok ? { address: own, html: signatureHtml(mine.data) } : null, team?.ok ? signatureHtml(team.data) : null);
+}
+
+/**
+ * The signatures Ayarlar edits: the person's own (with an active address)
+ * and info@'s (YK). One that cannot be read shows empty.
+ */
+export async function loadSignatureSettings(): Promise<{ own: { address: string; html: string } | null; team: string | null }> {
+  const access = await pageAccess();
+  if (!access) return { own: null, team: null };
+  const address = can(access, 'ownMail') && access.address ? access.address.address : null;
+  const [mine, team] = await Promise.all([address ? call<unknown>('/v1/me/signature') : null, can(access, 'teamWrite') ? call<unknown>('/v1/team/signature') : null]);
+  return {
+    own: address ? { address, html: mine?.ok ? signatureHtml(mine.data) : '' } : null,
+    team: team ? (team.ok ? signatureHtml(team.data) : '') : null,
   };
 }
 

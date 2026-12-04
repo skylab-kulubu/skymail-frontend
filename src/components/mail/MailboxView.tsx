@@ -14,15 +14,16 @@ import { AppShellFill, Button, ConfirmDialog, Notice, Pagination, SearchInput, S
 import { CircleAlert, MailX, SearchX, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type FormEvent } from 'react';
-import { FEATURES } from '@/lib/features';
+import type { AnswerMode, Draft } from '@/lib/drafts';
 import { EMPTY_QUERY, filterCount, mailHref, pageCount, type MailQuery } from '@/lib/mail-query';
 import { actionFailureText, type ActionOutcome, type StateAction } from '@/lib/mail-state';
+import { ComposeWindow } from './ComposeWindow';
 import { MailActiveFilters, MailFilterButton } from './MailFilters';
 import { ShortcutHelp, useMailShortcuts } from './MailShortcuts';
 import { MessageList, type BulkAction } from './MessageList';
 import { ReadingPane, type MessageAction } from './ReadingPane';
 import { useMessageBodies } from './MessageBodies';
-import type { MailMessage, MailView, MessageSummary } from './types';
+import type { MailAddress, MailBox, MailMessage, MailView, MessageSummary } from './types';
 
 export type MailboxList = Readonly<{ items: readonly MessageSummary[]; total: number; page: number; pageSize: number }>;
 
@@ -33,6 +34,9 @@ export type MailActions = Readonly<{
   change: (action: StateAction, target: { messageIds?: string[]; threadIds?: string[] }) => Promise<ActionOutcome>;
   emptyTrash: () => Promise<ActionOutcome>;
 }>;
+
+/** What the writing window beside the list needs: the reader's box, whom they send as, their signatures. */
+export type MailboxCompose = Readonly<{ box: MailBox; fromOptions: readonly MailAddress[]; signatures: Readonly<Record<string, string>> }>;
 
 export type MailboxViewProps = Readonly<{
   /** The view's name: the list's name and the empty state's. */
@@ -52,6 +56,16 @@ export type MailboxViewProps = Readonly<{
    * control is drawn and opening marks nothing read.
    */
   actions?: MailActions;
+  /**
+   * Writing beside the list (ticket 24): Yanıtla, Tümünü yanıtla, İlet on the
+   * open conversation, and in the drafts view the draft opened. Handed over
+   * only with `actions`.
+   */
+  compose?: MailboxCompose;
+  /** The drafts view: the draft the address names (`?draft=`), read by the server; null when there is none. */
+  draft?: Draft | null;
+  /** Why that draft could not be opened (an HTTP status); null when it opened. */
+  draftFailure?: number | null;
   /** This site's path to the view's messages (/api/mail/v1/me), for the bodies read on demand. */
   messagesPath: string;
 }>;
@@ -76,8 +90,12 @@ export function bulkActionsFor(view: MailView): BulkAction[] {
 /** Actions that take the conversation out of the view; the pane closes after them. */
 const LEAVES_VIEW: ReadonlySet<StateAction> = new Set(['archive', 'unarchive', 'trash', 'restore', 'unread']);
 
-export function MailboxView({ label, view, path, query, list, conversation, conversationFailure = null, actions, messagesPath }: MailboxViewProps) {
+export function MailboxView({ label, view, path, query, list, conversation, conversationFailure = null, actions, compose, draft = null, draftFailure = null, messagesPath }: MailboxViewProps) {
   const writable = actions !== undefined;
+  const drafts = view === 'drafts';
+  // A reply or a forward being written beside the list; the list is read again when its window closes.
+  const [answering, setAnswering] = useState<{ messageId: string; mode: AnswerMode } | null>(null);
+  const stale = useRef(false);
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -88,7 +106,7 @@ export function MailboxView({ label, view, path, query, list, conversation, conv
   const [phoneQuery, setPhoneQuery] = useState(query.q ?? '');
   const [followCurrent, setFollowCurrent] = useState(false);
 
-  const openId = query.thread ?? null;
+  const openId = (drafts ? query.draft : query.thread) ?? null;
   const items = useMemo(
     () => (list?.items ?? []).map((item) => (starOverrides.has(item.id) ? { ...item, starred: starOverrides.get(item.id)! } : item)),
     [list, starOverrides],
@@ -136,16 +154,46 @@ export function MailboxView({ label, view, path, query, list, conversation, conv
 
   const { messages, renderBody } = useMessageBodies(conversation?.messages ?? null, messagesPath);
 
+  // Another conversation, or none: the reply that was being written beside it is kept as a draft and closed.
+  useEffect(() => setAnswering(null), [openId]);
+
   const open = (id: string) => {
     setFollowCurrent(false);
-    go({ thread: id });
+    go(drafts ? { draft: id } : { thread: id });
   };
-  const close = () => go({ thread: undefined });
+  const close = () => go(drafts ? { draft: undefined } : { thread: undefined });
+
+  const changed = () => {
+    stale.current = true;
+  };
+  const closeWindow = () => {
+    setAnswering(null);
+    if (drafts) {
+      // Going back to the list reads it again.
+      stale.current = false;
+      close();
+      return;
+    }
+    if (stale.current) {
+      stale.current = false;
+      startTransition(() => router.refresh());
+    }
+    // Back where the reply was asked for: the conversation's title.
+    window.requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-reading-pane-title]')?.focus());
+  };
+  const answer = (mode: AnswerMode) => {
+    const last = conversation?.messages.at(-1);
+    if (compose && last) setAnswering({ messageId: last.id, mode });
+  };
 
   const starredOpen = openId ? (items.find((item) => item.id === openId)?.starred ?? false) : false;
 
   const onAction = async (action: MessageAction) => {
     if (!openId) return;
+    if (action === 'reply' || action === 'replyAll' || action === 'forward') {
+      answer(action === 'reply' ? 'reply' : action === 'replyAll' ? 'reply-all' : 'forward');
+      return;
+    }
     const state: StateAction | null =
       action === 'archive' || action === 'unarchive' || action === 'trash' || action === 'restore' || action === 'star' || action === 'unstar'
         ? action
@@ -187,19 +235,25 @@ export function MailboxView({ label, view, path, query, list, conversation, conv
     boxes.find((box) => box.offsetParent !== null)?.focus();
   };
 
-  useMailShortcuts({
-    next: () => step(1),
-    previous: () => step(-1),
-    search: focusSearch,
-    help: () => setHelp(true),
-    ...(writable && openId
-      ? {
-          archive: view === 'trash' ? undefined : () => void onAction(view === 'archive' ? 'unarchive' : 'archive'),
-          trash: view === 'trash' ? undefined : () => void onAction('trash'),
-          star: () => void onAction(starredOpen ? 'unstar' : 'star'),
-        }
-      : {}),
-  });
+  const writing = answering !== null || (drafts && openId !== null);
+  useMailShortcuts(
+    {
+      next: () => step(1),
+      previous: () => step(-1),
+      search: focusSearch,
+      help: () => setHelp(true),
+      ...(writable && openId && !drafts
+        ? {
+            archive: view === 'trash' ? undefined : () => void onAction(view === 'archive' ? 'unarchive' : 'archive'),
+            trash: view === 'trash' ? undefined : () => void onAction('trash'),
+            star: () => void onAction(starredOpen ? 'unstar' : 'star'),
+            ...(compose && conversation ? { reply: () => answer('reply'), replyAll: () => answer('reply-all'), forward: () => answer('forward') } : {}),
+          }
+        : {}),
+    },
+    // A stray key never files the message behind the text being written.
+    !writing,
+  );
 
   const submitPhoneSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -216,14 +270,14 @@ export function MailboxView({ label, view, path, query, list, conversation, conv
         <SearchInput value={phoneQuery} onValueChange={setPhoneQuery} size="sm" placeholder="Ara" aria-label="Bu görünümde ara" className="w-full" />
       </form>
       <span className="hidden min-w-0 flex-1 truncate text-sm text-muted-foreground md:block">
-        {list ? (list.total === 0 ? '' : `${list.total} konuşma`) : ''}
+        {list ? (list.total === 0 ? '' : drafts ? `${list.items.length} taslak` : `${list.total} konuşma`) : ''}
       </span>
       {writable && view === 'trash' && list && list.total > 0 ? (
         <Button size="sm" variant="ghost" onClick={() => setEmptying(true)}>
           <Trash2 aria-hidden /> Çöpü boşalt
         </Button>
       ) : null}
-      <MailFilterButton key={mailHref(path, { ...query, thread: undefined })} query={query} onApply={refine} />
+      {drafts ? null : <MailFilterButton key={mailHref(path, { ...query, thread: undefined })} query={query} onApply={refine} />}
     </>
   );
 
@@ -244,18 +298,18 @@ export function MailboxView({ label, view, path, query, list, conversation, conv
               followCurrent={followCurrent}
               onOpen={open}
               selectedIds={selected}
-              onSelectedChange={writable ? setSelected : undefined}
-              onStarredChange={writable ? onStar : undefined}
-              onBulkAction={writable ? onBulk : undefined}
+              onSelectedChange={writable && !drafts ? setSelected : undefined}
+              onStarredChange={writable && !drafts ? onStar : undefined}
+              onBulkAction={writable && !drafts ? onBulk : undefined}
               bulkActions={bulkActionsFor(view)}
-              showRecipients={view === 'sent' || view === 'drafts'}
+              showRecipients={view === 'sent' || drafts}
               toolbar={toolbar}
               belowToolbar={searching ? <MailActiveFilters query={query} onChange={refine} onClear={() => refine({ ...EMPTY_QUERY, q: undefined })} /> : null}
               emptyTitle={searching ? 'Eşleşen ileti yok' : 'Burada ileti yok'}
               emptyIcon={searching ? SearchX : undefined}
             />
             {totalPages > 1 ? (
-              <Pagination current={list.page} totalPages={totalPages} onPageChange={(page) => go({ page, thread: undefined })} aria-label="Sayfalar" className="border-t border-border p-2" />
+              <Pagination current={list.page} totalPages={totalPages} onPageChange={(page) => go({ page, thread: undefined, draft: undefined })} aria-label="Sayfalar" className="border-t border-border p-2" />
             ) : null}
           </>
         ) : (
@@ -263,7 +317,36 @@ export function MailboxView({ label, view, path, query, list, conversation, conv
         )}
       </div>
       <div className={cn('min-h-0 min-w-0 flex-1 flex-col', openId ? 'flex' : 'hidden lg:flex')}>
-        {openId && conversationFailure !== null ? (
+        {drafts && openId && compose && draft ? (
+          <ComposeWindow
+            key={draft.id}
+            box={compose.box}
+            start={{ kind: 'draft', draft }}
+            fromOptions={compose.fromOptions}
+            signatures={compose.signatures}
+            layout="panel"
+            onClose={closeWindow}
+            onChanged={changed}
+          />
+        ) : drafts && openId ? (
+          <div className="flex flex-col items-center gap-3 py-16">
+            <StateCard icon={MailX} tone="warning" level={2} title={draftFailure === 404 || draftFailure === null ? 'Taslak bulunamadı.' : 'Taslak okunamadı.'} />
+            <Button size="sm" variant="outline" onClick={close}>
+              Listeye dön
+            </Button>
+          </div>
+        ) : answering && compose ? (
+          <ComposeWindow
+            key={`${answering.messageId}-${answering.mode}`}
+            box={compose.box}
+            start={{ kind: 'answer', ...answering }}
+            fromOptions={compose.fromOptions}
+            signatures={compose.signatures}
+            layout="panel"
+            onClose={closeWindow}
+            onChanged={changed}
+          />
+        ) : openId && conversationFailure !== null ? (
           <div className="flex flex-col items-center gap-3 py-16">
             <StateCard icon={MailX} tone="warning" level={2} title={conversationFailure === 404 ? 'İleti bulunamadı.' : 'İleti okunamadı.'} />
             <Button size="sm" variant="outline" onClick={close}>
@@ -274,7 +357,7 @@ export function MailboxView({ label, view, path, query, list, conversation, conv
           <ReadingPane
             messages={messages}
             subject={subject}
-            state={{ box: 'personal', starred: starredOpen, readOnly: !writable, inTrash: view === 'trash', inArchive: view === 'archive', replies: FEATURES.replies }}
+            state={{ box: 'personal', starred: starredOpen, readOnly: !writable, inTrash: view === 'trash', inArchive: view === 'archive', replies: compose !== undefined }}
             onAction={(action) => void onAction(action)}
             onBack={close}
             renderBody={renderBody}

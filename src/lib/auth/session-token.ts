@@ -235,6 +235,41 @@ async function requestTokens(
   }
 }
 
+/**
+ * Ends the person's Keycloak session from this server (the back channel,
+ * OpenID Connect RP-initiated logout with the refresh token: Keycloak's
+ * POST …/protocol/openid-connect/logout for a confidential client), so the
+ * refresh token is dead at once, whatever the browser does next (OWASP:
+ * invalidate the session on the server). The browser's end_session redirect
+ * still follows, for Keycloak's own cookie. True when Keycloak took it; a
+ * failure is written as a refresh's is and never stops the sign-out.
+ */
+export async function endKeycloakSession(
+  refreshToken: string,
+  {
+    issuer,
+    clientId,
+    clientSecret,
+    fetch = globalThis.fetch,
+    log = console.warn,
+  }: { issuer: string; clientId: string; clientSecret: string; fetch?: typeof globalThis.fetch; log?: RefreshLog },
+): Promise<boolean> {
+  try {
+    const response = await fetch(`${issuer}/protocol/openid-connect/logout`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, refresh_token: refreshToken }).toString(),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (response.ok) return true;
+    log(`SkyMail: keycloak logout failed status=${response.status} error=${await oauthError(response)}`);
+    return false;
+  } catch (error) {
+    log(`SkyMail: keycloak logout failed status=0 error=${error instanceof Error ? error.name : "unknown"}`);
+    return false;
+  }
+}
+
 /** Where a refused or failed refresh is written; tests pass their own. */
 export type RefreshLog = (line: string) => void;
 

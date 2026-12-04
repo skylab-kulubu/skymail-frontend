@@ -4,7 +4,7 @@ SkyMail'in ön yüzü: YK üyelerinin kulüp adresleri (`ad.soyad@yildizskylab.c
 
 Next.js + Auth.js (next-auth v5) + `@skylab-kulubu/skylcn-ui` 0.3.0-onizleme.1 (skylcn-ui'nin tek yayımlanmış sürümü, GitHub sürüm paketi). Görünen ad her yerde **SkyMail**.
 
-Bu sürümde giriş, çıkış, sağlık ucu, posta kabuğu (menü, yetki, rotalar) ve "Benim postalarım" (liste, okuma, durumlar, arama; DK'nın salt okur görünümü) var. Yazma (24) ve info@ / Sahipsiz (25) sıradaki biletlerle gelir; o sayfalar şimdilik "Bu görünüm henüz hazır değil." der.
+Bu sürümde giriş, çıkış, sağlık ucu, posta kabuğu (menü, yetki, rotalar), "Benim postalarım" (liste, okuma, durumlar, arama; DK'nın salt okur görünümü) ve yazma (yeni posta, yanıt, ilet, taslak, imza) var. info@ / Sahipsiz (25) sıradaki biletle gelir; o sayfalar şimdilik "Bu görünüm henüz hazır değil." der.
 
 ## Kabuk ve yetki
 
@@ -32,6 +32,18 @@ Bir görünüm (`/inbox`, `/people/:sub/inbox`…) konuşma listesi ve yanında 
 - Gövde yalnız `SafeHtmlFrame`'in sandbox çerçevesinde; konu, ön izleme, adresler ve ek adları düz metin. Uzak görseller arka ucun görsel vekilinden gelir (`data-skymail-remote-src`), "Görselleri göster"e basılınca ve aynı anda en çok 8 tane; çerçevenin politikası `img-src`'yi dışarı hiç açmaz.
 - Dosya yolu `/api/mail/v1/…`: tarayıcı arka uca gitmez; bu yol yalnız bir iletinin gövdesini, bir eki ve bir uzak görseli geçirir (`src/lib/api/mail.ts` `fileRequest`), oturumun token'ıyla. Ekin türü, `Content-Disposition`'ı ve `sandbox`'ı arka ucun koyduğu gibidir. PDF sayfada ön izlenmez, indirilir; görseller ön izlenir.
 - Klavye: `j`/`k` sonraki/önceki konuşma, `e` arşiv, `#` çöp, `s` yıldız, `/` arama, `?` liste.
+
+## Yazma
+
+Yazma penceresi (`ComposeWindow`) `/compose`'ta tam sayfa, listenin yanında (okuma bölmesinin yerinde) yanıt, ilet ve Taslaklar'dan açılan taslak için açılır. Aynı pencere ve aynı çağrılar ekip kutusunda da çalışır (`box`: `personal` → `/v1/me`, `team` → `/v1/team`); ekip ekranlarını bilet 25 bağlar.
+
+- Taslak (SPEC §7.3): yeni postada ilk değişiklikte yapılır, sonra değişen alanlar 5 sn'de bir `PATCH …/drafts/{id}` ile, gördüğü `revision` ile kaydedilir. Başka pencere kaydetmişse (409 `mail.draft_changed`) pencere söyler: "Son hâlini aç" ya da "Benimkini kaydet". Ekler seçildiği an taslağa yüklenir (ilerlemeyle). Gönder, kaydedilmemişi kaydedip `POST …/drafts/{id}/send?revision=` yapar.
+- Yanıtla, Tümünü yanıtla, İlet: pencere `GET …/messages/{id}/compose` varsayılanlarıyla açılır (Kimden, alıcılar, konu, iletinin ekleri); imza bu Kimden'e göre konur. Taslak ilk yazışta `answers` ile yapılır; hiç yazılmadan kapatılan pencere taslak bırakmaz. Alıntı editörde değil: altta katlanmış, salt okunur "Önceki ileti" (ileti okuma ucu, sandbox çerçeve); arka uç gönderimde ekler (taslağın `quote` ve `original_id` alanları). Kısayollar `r`, `a`, `f`.
+- Sayfadan çıkarken (pagehide) kaydedilmemiş değişiklik `fetch keepalive` ile gider. Yapıştırılan HTML editörün izin listesinden geçer. Son gönderimi başarısız taslak bunu listede ve pencerede söyler.
+- Taslak tutulamazsa (200 taslak dolu) pencere yine gönderir: `POST …/messages` ya da `POST …/messages/{id}/reply|reply-all|forward`, ekleriyle (alıntıyı arka uç ekler).
+- Her gönderimde yeni `Idempotency-Key`; aynı anahtar yalnız aynı iletinin geçici hatası ya da yanıtsızlığından sonra. Sonuç `GET …/sends/{id}` ile yoklanır, POST tekrarlanmaz.
+- İmza (SPEC §7.2): Ayarlar'da kişinin imzası, YK'ya ayrıca info@ imzası (kalın, italik, altı çizili, bağlantı, satır; 10 000 karakter). Yazma penceresi Kimden'e göre metnin altına koyar. Bildirim tercihi arka uç ucu gelince (bilet 19) eklenir.
+- Tarayıcının yazma çağrıları `src/lib/api/data-routes.ts`'teki biçimlerle sınırlı; değişiklik yalnız `Sec-Fetch-Site: same-origin` ile. Gövdesinde dosya olabilenler (gönderim, yanıt, ilet, taslağa ek) proxy'den geçmez, akışla 32 MB'ta kesilir.
 
 ## BFF
 

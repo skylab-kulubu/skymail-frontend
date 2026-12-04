@@ -9,6 +9,7 @@ import { redirect } from "next/navigation";
 import { signIn, signOut } from "@/auth";
 import { safeCallbackPath } from "@/lib/auth/redirect";
 import { sessionToken } from "@/lib/auth/server-token";
+import { endKeycloakSession } from "@/lib/auth/session-token";
 import { keycloakSettings } from "@/lib/runtime-config";
 
 /** Sends the browser to Keycloak's login, coming back to `callbackUrl`. */
@@ -26,15 +27,18 @@ async function appOrigin(): Promise<string> {
 }
 
 /**
- * Ends both sessions: Auth.js's cookie here, then Keycloak's single sign-on
- * session, which would otherwise sign the next "Giriş yap" straight back in
- * as the same person.
+ * Ends both sessions: Keycloak's from this server (the back channel, with
+ * the refresh token), Auth.js's cookie here, then the browser goes through
+ * Keycloak's end_session for its single sign-on cookie, which would
+ * otherwise sign the next "Giriş yap" straight back in as the same person.
  */
 export async function signOutOfKeycloak(): Promise<void> {
   const token = await sessionToken({ refresh: false });
+  const { issuer, clientId, clientSecret } = keycloakSettings();
+  // Keycloak's session ends on the server first: its refresh token is dead whatever the browser does next.
+  if (token?.refreshToken) await endKeycloakSession(token.refreshToken, { issuer, clientId, clientSecret });
   await signOut({ redirect: false });
 
-  const { issuer, clientId } = keycloakSettings();
   const logout = new URL(`${issuer}/protocol/openid-connect/logout`);
   logout.searchParams.set("client_id", clientId);
   logout.searchParams.set("post_logout_redirect_uri", await appOrigin());

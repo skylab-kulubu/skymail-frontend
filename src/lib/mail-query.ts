@@ -22,6 +22,8 @@ export type MailQuery = Readonly<{
   page: number;
   /** The open conversation's id. */
   thread?: string;
+  /** The drafts view: the draft open in the writing window. */
+  draft?: string;
 }>;
 
 export const EMPTY_QUERY: MailQuery = { unread: false, starred: false, hasAttachments: false, page: 1 };
@@ -57,6 +59,7 @@ function day(params: Params, name: string): string | undefined {
 export function parseMailQuery(params: Params): MailQuery {
   const page = Number(get(params, 'page'));
   const thread = get(params, 'thread')?.trim();
+  const draft = get(params, 'draft')?.trim();
   return {
     q: text(params, 'q', 500),
     unread: flag(params, 'unread'),
@@ -68,6 +71,7 @@ export function parseMailQuery(params: Params): MailQuery {
     before: day(params, 'before'),
     page: Number.isInteger(page) && page >= 1 && page <= 100_000 ? page : 1,
     thread: thread && /^[1-9]\d{0,14}$/.test(thread) ? thread : undefined,
+    draft: draft && /^[1-9]\d{0,14}$/.test(draft) ? draft : undefined,
   };
 }
 
@@ -90,8 +94,14 @@ export function mailHref(path: string, query: MailQuery): string {
   const params = filterParams(query);
   if (query.page > 1) params.set('page', String(query.page));
   if (query.thread) params.set('thread', query.thread);
+  if (query.draft) params.set('draft', query.draft);
   const search = params.toString().replace(/\+/g, '%20');
   return search ? `${path}?${search}` : path;
+}
+
+/** The backend's drafts list (GET …/drafts) for a page of the drafts view: it is searched and filtered by nothing. */
+export function backendDraftsPath(base: string, query: MailQuery): string {
+  return `${base}/drafts?page=${query.page}&page_size=${PAGE_SIZE}`;
 }
 
 /** Conversations per page of a list. */

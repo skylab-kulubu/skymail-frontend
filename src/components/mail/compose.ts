@@ -125,6 +125,14 @@ export function sanitizeEditorHtml(html: string): string {
   return sanitizeLimitedHtml(html, BODY_TAGS);
 }
 
+/** A text body as the editor holds it: one line per line. */
+export function textAsHtml(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .map((line) => `<div>${line ? line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') : '<br>'}</div>`)
+    .join('');
+}
+
 /** The signature block the editor holds under the text; the window swaps it when Kimden changes. */
 export function signatureBlock(signatureHtml: string | undefined): string {
   const clean = signatureHtml ? sanitizeSignature(signatureHtml) : '';
