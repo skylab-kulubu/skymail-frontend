@@ -69,7 +69,8 @@ type Pending = { action: AddressAction; record: AddressRecord };
  * "Adresler" (ticket 25; SPEC §5): every club address, with the strip of
  * counts, filters and each row's next step: the alias added in Exchange,
  * the address released or kept when its owner left YK, given back, asked
- * off Exchange, and a leaver's mail given to a successor. YK's alone.
+ * off Exchange, and a leaver's mail given to a successor. YK changes it;
+ * DK reads the whole screen with no write control (Yusuf, 2026-12-04).
  */
 export function AddressesScreen({ records, writable }: AddressesScreenProps) {
   const router = useRouter();

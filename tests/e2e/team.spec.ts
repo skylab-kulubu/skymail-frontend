@@ -88,12 +88,18 @@ test("YK opens a message for all of YK, assigns it and takes it back", async ({ 
   await expect(dialog.getByRole("button", { name: `${KAGAN} çıkar` })).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "Kaydet" })).toBeDisabled();
 
-  // Another YK member assigns it while the window is open: saving adds this one's choice and takes nothing back.
+  // Another YK member assigns it while this page shows it, before Ata is pressed and with no reload: the
+  // window opens from the conversation read again, saving adds this one's choice and takes nothing back.
+  await dialog.getByRole("button", { name: "Vazgeç" }).click();
+  await expect(dialog).toHaveCount(0);
   const other = await page.request.post(`${E2E_BACKEND_URL}/v1/team/messages/2001/assign`, {
     headers: { Authorization: `Bearer ${accessToken("ykNoAddress")}` },
     data: { addresses: [ALI] },
   });
   expect(other.status()).toBe(200);
+  await expect(paneHeader(page).getByText(new RegExp(`^Atanan: .*${ALI}`))).toHaveCount(0);
+  await openAta();
+  await expect(dialog.getByRole("button", { name: `${ALI} çıkar` })).toBeVisible();
   await pick(KAGAN);
   await dialog.getByRole("button", { name: "Kaydet" }).click();
   await expect(dialog).toHaveCount(0);
@@ -103,7 +109,7 @@ test("YK opens a message for all of YK, assigns it and takes it back", async ({ 
   expect(mine.filter((c) => c.action === "assign").at(-1)).toMatchObject({ message_ids: [2001], addresses: [KAGAN] });
   expect(mine.filter((c) => c.action === "unassign")).toEqual([]);
 
-  // The window opened again shows the other member's assignment too. Taken off: every message that carries the assignee gives it back.
+  // Taken off: every message that carries the assignee gives it back; the other member's stays.
   await openAta();
   await expect(dialog.getByRole("button", { name: `${ALI} çıkar` })).toBeVisible();
   await dialog.getByRole("button", { name: `${KAGAN} çıkar` }).click();
