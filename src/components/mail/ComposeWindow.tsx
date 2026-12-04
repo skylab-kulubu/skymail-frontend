@@ -282,6 +282,19 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [record]);
 
+  // Leaving with a text that is not a draft yet (nothing saved, nothing to send it to on the way out) asks first.
+  // A draft's last change goes with the page (pagehide above).
+  useEffect(() => {
+    const leave = (event: BeforeUnloadEvent) => {
+      if (record || draft.current || !latest.current) return;
+      if (worthKeeping(latest.current) || filesRef.current.some((item) => item.file)) event.preventDefault();
+    };
+    window.addEventListener('beforeunload', leave);
+    return () => window.removeEventListener('beforeunload', leave);
+    // The handler reads refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [record]);
+
   useEffect(() => {
     closed.current = false;
     return () => {
@@ -740,6 +753,8 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
       conflictRef.current = false;
       setConflict(null);
       setInitial(initialOf(fresh));
+      // What the send quotes is the draft's as saved (another window may have sent it without).
+      setQuoteOn(fresh.quote !== 'none');
       setFiles((fresh.attachments ?? []).map(serverItem));
       setSaveState('idle');
       setRound((value) => value + 1);

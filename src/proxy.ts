@@ -86,7 +86,7 @@ async function quietSessionWrites(request: NextRequest, response: Response): Pro
   const lines = response.headers.getSetCookie();
   if (lines.length === 0) return response;
   const name = sessionCookieName();
-  const kept = await keptSetCookies(lines, name, request.cookies.get(name)?.value, readSession);
+  const kept = await keptSetCookies(lines, name, request.cookies.getAll(), readSession);
   if (kept.length === lines.length) return response;
   try {
     response.headers.delete("set-cookie");

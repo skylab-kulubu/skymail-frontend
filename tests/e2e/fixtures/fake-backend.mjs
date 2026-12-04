@@ -19,6 +19,9 @@
 //  - Writing (fake-send.mjs): POST /v1/me/messages, replies and forwards,
 //    drafts, GET /v1/me/sends and /v1/me/sends/{id}, the signature, for the
 //    holder of an active address; GET/PUT /v1/team/signature for YK (DK reads).
+//  - POST /realms/e2e/protocol/openid-connect/logout ends a session from the
+//    server (the back channel): the client must be skymail with the e2e
+//    secret; the refresh token's person is written down (logouts).
 //  - GET /__log (the tests only): the changes made, the most remote images
 //    fetched at once, every send request and every change of a draft.
 //  - GET /healthz answers 204. Nothing else exists.
@@ -126,6 +129,23 @@ function mail(req, res, url) {
   if (!mailRoute(req, res, url, place, { json, send })) res.writeHead(404).end();
 }
 
+/** Whose sessions were ended through the back channel. */
+const logouts = [];
+
+function logout(req, res) {
+  let raw = "";
+  req.on("data", (chunk) => (raw += chunk));
+  req.on("end", () => {
+    const form = new URLSearchParams(raw);
+    if (form.get("client_id") !== "skymail" || form.get("client_secret") !== "e2e-only") return json(res, 401, { error: "invalid_client" });
+    const refresh = form.get("refresh_token") ?? "";
+    if (!refresh.startsWith("refresh.")) return json(res, 400, { error: "invalid_grant" });
+    const person = JSON.parse(Buffer.from(refresh.slice("refresh.".length), "base64url").toString("utf8"));
+    logouts.push({ sub: person.sub });
+    res.writeHead(204).end();
+  });
+}
+
 function token(req, res) {
   let raw = "";
   req.on("data", (chunk) => (raw += chunk));
@@ -158,7 +178,8 @@ createServer((req, res) => {
   if (req.method === "GET" && req.url === "/v1/me/address") return myAddress(req, res);
   if (req.method === "GET" && url.pathname === "/v1/addresses") return addresses(req, res, url);
   if (req.method === "POST" && req.url === "/realms/e2e/protocol/openid-connect/token") return token(req, res);
-  if (req.method === "GET" && url.pathname === "/__log") return json(res, 200, { ...log, sends: sendLog, drafts: draftLog });
+  if (req.method === "POST" && req.url === "/realms/e2e/protocol/openid-connect/logout") return logout(req, res);
+  if (req.method === "GET" && url.pathname === "/__log") return json(res, 200, { ...log, sends: sendLog, drafts: draftLog, logouts });
   if (url.pathname === "/v1/team/signature") {
     const who = caller(req, res);
     return who ? teamSignatureRoute(req, res, who.roles, { json }) : undefined;

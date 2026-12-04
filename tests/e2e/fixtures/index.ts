@@ -7,11 +7,11 @@
  */
 import { test as base, expect } from "@playwright/test";
 import { E2E_BASE_URL } from "./env";
-import { sessionCookie, type Profile } from "./session";
+import { sessionCookies, type Profile } from "./session";
 
 export { expect };
 
-type SignIn = (profile: Profile, options?: Parameters<typeof sessionCookie>[1]) => Promise<void>;
+type SignIn = (profile: Profile, options?: Parameters<typeof sessionCookies>[1]) => Promise<void>;
 
 export const test = base.extend<{ signIn: SignIn }>({
   // Playwright hands each fixture its value through the second argument; it is
@@ -22,7 +22,7 @@ export const test = base.extend<{ signIn: SignIn }>({
   },
   signIn: async ({ context }, provide) => {
     await provide(async (profile, options) => {
-      await context.addCookies([await sessionCookie(profile, options)]);
+      await context.addCookies(await sessionCookies(profile, options));
     });
   },
 });

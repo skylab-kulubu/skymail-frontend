@@ -31,14 +31,52 @@ export type Profile = keyof typeof PROFILES;
 
 const base64url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
+/**
+ * A token's claims as Keycloak writes them for the `skymail` client: besides
+ * what the fake backend reads (sub, aud, the client roles), the realm's roles,
+ * the scope, the session and the person's names. With an RS256 signature the
+ * session (access, refresh and id token) comes to the size of a real one,
+ * past what one cookie holds: the session cookie is split in parts
+ * (sessionCookies), as Auth.js splits a real Keycloak session.
+ */
 function claimsOf(profile: Profile) {
   const person = PROFILES[profile];
-  return { sub: person.sub, name: person.name, aud: "skymail", resource_access: { skymail: { roles: person.roles } } };
+  const username = person.name.toLocaleLowerCase("tr-TR").replace(/\s+/g, ".");
+  return {
+    iss: `${E2E_BASE_URL.replace(/:\d+$/, "")}/realms/e2e`,
+    sub: person.sub,
+    typ: "Bearer",
+    azp: "skymail",
+    sid: "3f1c9a52-7b4e-4d21-9c8a-5e6f7a8b9c0d",
+    acr: "1",
+    scope: "openid profile email offline_access",
+    name: person.name,
+    preferred_username: username,
+    given_name: person.name.split(" ")[0],
+    family_name: person.name.split(" ").slice(1).join(" "),
+    email: `${username}@std.yildiz.edu.tr`,
+    email_verified: true,
+    "allowed-origins": ["https://mail.yildizskylab.com", "https://sandbox-mail.yildizskylab.com"],
+    aud: "skymail",
+    realm_access: { roles: ["default-roles-skylab", "offline_access", "uma_authorization", "member"] },
+    resource_access: { skymail: { roles: person.roles }, account: { roles: ["manage-account", "manage-account-links", "view-profile"] } },
+  };
 }
+
+/** An RS256 signature's length of made-up bytes: the fake backend never checks it. */
+const SIGNATURE = Buffer.alloc(256, 7).toString("base64url");
+const HEADER = { alg: "RS256", typ: "JWT", kid: "Xk3vD9qL2mN8pR4tW6yZ1aB5cE7fH0jK" };
 
 /** An access token for `profile`, valid until `exp` (epoch seconds). */
 export function accessToken(profile: Profile, exp = Math.floor(Date.now() / 1000) + 24 * 3600): string {
-  return `${base64url({ alg: "none", typ: "JWT" })}.${base64url({ ...claimsOf(profile), exp })}.`;
+  return `${base64url(HEADER)}.${base64url({ ...claimsOf(profile), exp, iat: exp - 300, jti: "e2e-access" })}.${SIGNATURE}`;
+}
+
+/** An id token for `profile` (Auth.js keeps it for id_token_hint). */
+function idToken(profile: Profile, exp: number): string {
+  const id: Record<string, unknown> = { ...claimsOf(profile) };
+  for (const name of ["resource_access", "realm_access", "scope"]) delete id[name];
+  return `${base64url(HEADER)}.${base64url({ ...id, typ: "ID", exp, iat: exp - 300, auth_time: exp - 600, at_hash: "q9Zr2pX0vL4mN7kB1cD3fA" })}.${SIGNATURE}`;
 }
 
 /** A refresh token the fake token endpoint trades for a new access token of the same person. */
@@ -51,20 +89,30 @@ export const REVOKED_REFRESH_TOKEN = "revoked";
 
 export const SESSION_COOKIE = "authjs.session-token";
 
-export async function sessionCookie(profile: Profile, { expired = false, refresh = refreshToken(profile) } = {}) {
+/** How much of the session one cookie carries, as Auth.js splits it (4096 less an empty cookie's 160). */
+const CHUNK_SIZE = 4096 - 160;
+
+/** The session's cookies: one, or its parts (`name.0`, `name.1`, …) when it is larger than a cookie holds. */
+export async function sessionCookies(profile: Profile, { expired = false, refresh = refreshToken(profile) } = {}) {
   const person = PROFILES[profile];
   const expiresAt = expired ? Date.now() - 60_000 : Date.now() + 24 * 3600_000;
+  const exp = Math.floor(expiresAt / 1000);
   const value = await encode({
     secret: E2E_AUTH_SECRET,
     salt: SESSION_COOKIE,
     token: {
-      accessToken: accessToken(profile, Math.floor(expiresAt / 1000)),
+      accessToken: accessToken(profile, exp),
       refreshToken: refresh,
+      idToken: idToken(profile, exp),
       expiresAt,
       roles: [...person.roles],
       subject: person.sub,
       user: { name: person.name },
     },
   });
-  return { name: SESSION_COOKIE, value, url: E2E_BASE_URL, httpOnly: true, sameSite: "Lax" as const };
+  const cookie = (name: string, part: string) => ({ name, value: part, url: E2E_BASE_URL, httpOnly: true, sameSite: "Lax" as const });
+  if (value.length <= CHUNK_SIZE) return [cookie(SESSION_COOKIE, value)];
+  const parts: string[] = [];
+  for (let at = 0; at < value.length; at += CHUNK_SIZE) parts.push(value.slice(at, at + CHUNK_SIZE));
+  return parts.map((part, i) => cookie(`${SESSION_COOKIE}.${i}`, part));
 }

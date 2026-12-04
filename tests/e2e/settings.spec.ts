@@ -30,6 +30,8 @@ test("the person's signature is saved and goes under a new message's text", asyn
 
 test("YK edits info@'s signature too; the notification setting is not offered yet; DK without an address has no settings", async ({ page, signIn, context }) => {
   await signIn("yk");
+  // The session is split in parts, as a real Keycloak one is: the proxy's cookie rule must judge it whole.
+  expect((await context.cookies()).map((cookie) => cookie.name).filter((name) => name.startsWith("authjs.session-token")).sort()).toEqual(["authjs.session-token.0", "authjs.session-token.1"]);
   await page.goto("/settings");
   await expect(page.getByRole("heading", { name: "İmza", exact: true })).toBeVisible();
   const team = page.getByRole("textbox", { name: "info@ imzası" });
