@@ -50,4 +50,27 @@ describe("a call to skymail-backend", () => {
     assert.equal(new Headers(seen?.headers).get("Content-Type"), "application/json");
     assert.equal(seen?.body, JSON.stringify({ action: "read", thread_ids: [7] }));
   });
+
+  it("keeps a refusal's problem code and plain params, never its message", async () => {
+    const refusal = { code: "address.not_a_member", message: "backend says", status: 422, params: { reason: "disabled", nested: { x: 1 } } };
+    assert.deepEqual(await callBackend("http://x", "/v1/addresses", "t", answering(422, refusal), { address: "a@b", owner_sub: "s" }), {
+      ok: false,
+      failure: "unavailable",
+      status: 422,
+      code: "address.not_a_member",
+      params: { reason: "disabled" },
+    });
+    assert.deepEqual(await callBackend("http://x", "/v1/x", "t", answering(409, { code: "<script>" })), { ok: false, failure: "unavailable", status: 409 });
+  });
+
+  it("deletes without a body, and an empty answer is still an answer", async () => {
+    let seen: RequestInit | undefined;
+    const fetchImpl = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      seen = init;
+      return new Response(null, { status: 204 });
+    }) as typeof fetch;
+    assert.deepEqual(await callBackend("http://x", "/v1/addresses/a%40b", "t", fetchImpl, undefined, "DELETE"), { ok: true, data: undefined });
+    assert.equal(seen?.method, "DELETE");
+    assert.equal(seen?.body, undefined);
+  });
 });

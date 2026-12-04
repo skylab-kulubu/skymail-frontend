@@ -6,7 +6,16 @@
 //  - GET /v1/me/address answers the caller's address from ADDRESSES, as after
 //    ticket 35: the address alone opens it; none is 404 for skymail:use, 403
 //    for anyone else.
-//  - GET /v1/addresses?state=active lists the active addresses to YK and DK.
+//  - GET /v1/addresses?state=… lists the club addresses to YK and DK; YK
+//    changes them ("Adresler", fake-addresses below): confirm-exchange,
+//    DELETE (pending), release, release-question, request-removal,
+//    confirm-removed, POST /v1/addresses (given back), exchange-plan, and
+//    POST /v1/team/reassign and …/{id}/revoke. The rows marked `e2eOnly` are
+//    Adresler's to change: GET /v1/people leaves them out, so DK's Kişiler
+//    list stays the same while those tests run.
+//  - "info@ / Sahipsiz" (fake-team.mjs): /v1/team/… for YK, read-only for DK.
+//    Every write refused under /v1/team and Adresler is written down in
+//    __log's denied before its 403.
 //  - POST /realms/e2e/protocol/openid-connect/token refreshes: the client must
 //    be skymail with the e2e secret; a refresh token `refresh.<claims>` gets a
 //    new access token for those claims, `revoked` gets invalid_grant.
@@ -28,18 +37,28 @@
 import { createServer } from "node:http";
 import { log, mailboxOf, mailRoute, UUID } from "./fake-mail.mjs";
 import { draftLog, sendLog, sendRoute, teamSignatureRoute } from "./fake-send.mjs";
+import { teamRoute } from "./fake-team.mjs";
 
 const port = Number(process.argv[2]);
 const ROLES = ["skymail:use", "skymail:manage", "skymail:read"];
 
 // The club addresses, by owner (tests/e2e/fixtures/session.ts PROFILES).
+const SINCE = { assigned_at: "2026-11-28T09:00:00Z", exchange_confirmed_at: "2026-12-01T09:00:00Z", in_yk: true, account_sync: { state: "synced", error_class: null } };
 const ADDRESSES = [
-  { address: "ayse.yilmaz@yildizskylab.com", owner_sub: "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12", state: "active" },
-  { address: "ali.veli@yildizskylab.com", owner_sub: "8d0f5c2e-6b1a-4c3e-9f27-5a1d3b7e9c41", state: "active" },
-  { address: "kagan.kivanc@yildizskylab.com", owner_sub: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", state: "active" },
-  { address: "deniz.ak@yildizskylab.com", owner_sub: "3c5e7a9b-2d4f-4b6a-8c0e-1a3b5c7d9e2f", state: "pending" },
-  { address: "eski.uye@yildizskylab.com", owner_sub: "5f4e3d2c-1b0a-4f9e-8d7c-6b5a4f3e2d1c", state: "released" },
+  { address: "ayse.yilmaz@yildizskylab.com", owner_sub: "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12", state: "active", ...SINCE },
+  { address: "ali.veli@yildizskylab.com", owner_sub: "8d0f5c2e-6b1a-4c3e-9f27-5a1d3b7e9c41", state: "active", ...SINCE, in_yk: false },
+  { address: "kagan.kivanc@yildizskylab.com", owner_sub: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", state: "active", ...SINCE, in_yk: null, account_sync: null },
+  { address: "deniz.ak@yildizskylab.com", owner_sub: "3c5e7a9b-2d4f-4b6a-8c0e-1a3b5c7d9e2f", state: "pending", assigned_at: "2026-12-03T10:00:00Z", in_yk: null },
+  { address: "eski.uye@yildizskylab.com", owner_sub: "5f4e3d2c-1b0a-4f9e-8d7c-6b5a4f3e2d1c", state: "released", released_at: "2026-11-02T10:00:00Z", quarantine_until: "2027-11-02T10:00:00Z" },
+  // Adresler's own rows (e2eOnly).
+  { e2eOnly: true, address: "can.ozturk@yildizskylab.com", owner_sub: "7a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d", state: "active", ...SINCE, in_yk: false, release_question: { id: 4, opened_at: "2026-12-03T01:00:00Z" }, account_sync: { state: "failed", error_class: "address_taken" } },
+  { e2eOnly: true, address: "selim.tas@yildizskylab.com", owner_sub: "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a", state: "active", ...SINCE, account_sync: { state: "pending", error_class: null } },
+  { e2eOnly: true, address: "ece.kaya@yildizskylab.com", owner_sub: "2e3f4a5b-6c7d-4e8f-9a0b-1c2d3e4f5a6b", state: "pending", assigned_at: "2026-12-04T08:00:00Z", in_yk: true },
+  { e2eOnly: true, address: "ayrilan.uye@yildizskylab.com", owner_sub: "3f4a5b6c-7d8e-4f9a-0b1c-2d3e4f5a6b7c", state: "released", released_at: "2026-12-01T10:00:00Z", quarantine_until: "2027-12-01T10:00:00Z" },
+  { e2eOnly: true, address: "eski.sayman@yildizskylab.com", owner_sub: "00000000-0000-4000-8000-000000000000", state: "available", released_at: "2025-11-01T10:00:00Z", removal_requested_at: "2026-12-02T10:00:00Z", removal_requested_by: "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12" },
 ];
+/** A row as the backend shows it: without the fake's own marks. */
+const shown = ({ e2eOnly, ...row }) => row;
 const b64 = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
 function claims(header) {
@@ -85,7 +104,7 @@ function myAddress(req, res) {
   const who = caller(req, res);
   if (!who) return;
   const row = ADDRESSES.find((a) => a.owner_sub === who.c.sub && (a.state === "active" || a.state === "pending"));
-  if (row) return json(res, 200, row);
+  if (row) return json(res, 200, shown(row));
   if (who.roles.includes("skymail:use")) return json(res, 404, { code: "address.not_assigned", status: 404 });
   json(res, 403, { code: "server.forbidden", status: 403 });
 }
@@ -97,7 +116,88 @@ function addresses(req, res, url) {
     return json(res, 403, { code: "server.forbidden", status: 403 });
   }
   const states = url.searchParams.get("state")?.split(",");
-  json(res, 200, ADDRESSES.filter((a) => !states || states.includes(a.state)));
+  json(res, 200, ADDRESSES.filter((a) => !states || states.includes(a.state)).map(shown));
+}
+
+/** Adresler's changes (YK) and the Exchange plan (YK and DK). */
+function addressChange(req, res, url) {
+  const who = caller(req, res);
+  if (!who) return;
+  const yk = who.roles.includes("skymail:manage");
+  if (url.pathname === "/v1/addresses/exchange-plan" && req.method === "GET") {
+    if (!yk && !who.roles.includes("skymail:read")) return json(res, 403, { code: "server.forbidden", status: 403 });
+    return json(res, 200, {
+      mailbox: "info@yildizskylab.com",
+      generated_at: "2026-12-04T09:00:00Z",
+      add: ADDRESSES.filter((a) => a.state === "pending").map(({ address, owner_sub, assigned_at }) => ({ address, owner_sub, assigned_at })),
+      remove: ADDRESSES.filter((a) => a.removal_requested_at && !a.removed_at && a.state !== "removed").map(({ address, state, removal_requested_at }) => ({ address, state, removal_requested_at })),
+    });
+  }
+  if (!yk) {
+    log.denied.push({ sub: who.c.sub, method: req.method, path: url.pathname });
+    return json(res, 403, { code: "server.forbidden", status: 403 });
+  }
+  let raw = "";
+  req.on("data", (c) => (raw += c));
+  req.on("end", () => {
+    const body = raw ? JSON.parse(raw) : {};
+    const problem = (status, code, params) => json(res, status, { code, status, message: "backend", ...(params ? { params } : {}) });
+    const done = (row, action) => {
+      log.changes.push({ sub: "addresses", by: who.c.sub, action, address: row?.address });
+      return row ? json(res, 200, shown(row)) : res.writeHead(204).end();
+    };
+    if (url.pathname === "/v1/team/reassign" && req.method === "POST") {
+      const leaver = ADDRESSES.find((a) => a.owner_sub === body.from_sub);
+      if (!leaver) return problem(404, "mail.person_not_found");
+      if (ADDRESSES.some((a) => a.owner_sub === body.from_sub && (a.state === "active" || a.state === "pending"))) return problem(409, "mail.person_still_active");
+      if (!ADDRESSES.some((a) => a.owner_sub === body.to_sub && a.state === "active")) return problem(409, "mail.assignee_not_active");
+      log.changes.push({ sub: "addresses", by: who.c.sub, action: "reassign", from_sub: body.from_sub, to_sub: body.to_sub });
+      return json(res, 200, { id: 9, assigned: 3 });
+    }
+    const revoke = /^\/v1\/team\/reassign\/(\d+)\/revoke$/.exec(url.pathname);
+    if (revoke && req.method === "POST") return done(null, `revoke ${revoke[1]}`);
+    if (url.pathname === "/v1/addresses" && req.method === "POST") {
+      const row = ADDRESSES.find((a) => a.address === body.address);
+      if (!row || row.state === "pending" || row.state === "active") return problem(409, "address.taken");
+      if (ADDRESSES.some((a) => a.owner_sub === body.owner_sub && (a.state === "active" || a.state === "pending"))) return problem(409, "address.owner_has_address");
+      if (row.state === "released" && row.owner_sub !== body.owner_sub) return problem(409, "address.quarantined");
+      Object.assign(row, { owner_sub: body.owner_sub, state: row.state === "removed" ? "pending" : "active", released_at: undefined, quarantine_until: undefined });
+      return done(row, "assign");
+    }
+    const m = /^\/v1\/addresses\/([^/]+)(?:\/(confirm-exchange|release|release-question|request-removal|confirm-removed))?$/.exec(url.pathname);
+    const row = m && ADDRESSES.find((a) => a.address === decodeURIComponent(m[1]));
+    if (!m) return res.writeHead(404).end();
+    if (!row) return problem(404, "address.not_found");
+    const wrong = () => problem(409, "address.wrong_state", { state: row.state });
+    switch (`${req.method} ${m[2] ?? ""}`) {
+      case "DELETE ":
+        if (row.state !== "pending") return wrong();
+        ADDRESSES.splice(ADDRESSES.indexOf(row), 1);
+        return done(null, `cancel ${row.address}`);
+      case "POST confirm-exchange":
+        if (row.state !== "pending") return wrong();
+        Object.assign(row, { state: "active", exchange_confirmed_at: new Date().toISOString(), account_sync: { state: "pending", error_class: null } });
+        return done(row, "confirm-exchange");
+      case "POST release":
+        if (row.state !== "active") return wrong();
+        Object.assign(row, { state: "released", released_at: new Date().toISOString(), quarantine_until: "2027-12-04T09:00:00Z", release_question: null, account_sync: null, in_yk: null });
+        return done(row, "release");
+      case "POST release-question":
+        if (!row.release_question) return problem(409, "address.no_release_question");
+        if (body.answer === "release") Object.assign(row, { state: "released", released_at: new Date().toISOString(), quarantine_until: "2027-12-04T09:00:00Z", account_sync: null, in_yk: null });
+        row.release_question = null;
+        return done(row, `release-question ${body.answer}`);
+      case "POST request-removal":
+        if (row.state !== "released" && row.state !== "available") return wrong();
+        row.removal_requested_at ??= new Date().toISOString();
+        return done(row, "request-removal");
+      case "POST confirm-removed":
+        if (!row.removal_requested_at) return wrong();
+        Object.assign(row, { state: "removed", removed_at: new Date().toISOString() });
+        return done(row, "confirm-removed");
+    }
+    res.writeHead(404).end();
+  });
 }
 
 /** /v1/me/… for the holder of an active address; /v1/people/… for DK. */
@@ -110,7 +210,7 @@ function mail(req, res, url) {
     return json(
       res,
       200,
-      ADDRESSES.filter((a) => a.state === "active").map((a) => ({ sub: a.owner_sub, address: a.address, active_since: "2026-12-01T09:00:00Z" })),
+      ADDRESSES.filter((a) => a.state === "active" && !a.e2eOnly).map((a) => ({ sub: a.owner_sub, address: a.address, active_since: "2026-12-01T09:00:00Z" })),
     );
   }
   let place;
@@ -177,12 +277,21 @@ createServer((req, res) => {
   if (req.method === "GET" && req.url === "/v1/me") return me(req, res);
   if (req.method === "GET" && req.url === "/v1/me/address") return myAddress(req, res);
   if (req.method === "GET" && url.pathname === "/v1/addresses") return addresses(req, res, url);
+  if (url.pathname.startsWith("/v1/addresses") || url.pathname.startsWith("/v1/team/reassign")) return addressChange(req, res, url);
   if (req.method === "POST" && req.url === "/realms/e2e/protocol/openid-connect/token") return token(req, res);
   if (req.method === "POST" && req.url === "/realms/e2e/protocol/openid-connect/logout") return logout(req, res);
   if (req.method === "GET" && url.pathname === "/__log") return json(res, 200, { ...log, sends: sendLog, drafts: draftLog, logouts });
   if (url.pathname === "/v1/team/signature") {
     const who = caller(req, res);
     return who ? teamSignatureRoute(req, res, who.roles, { json }) : undefined;
+  }
+  if (url.pathname.startsWith("/v1/team/")) {
+    const who = caller(req, res);
+    if (!who) return;
+    const own = ADDRESSES.find((a) => a.owner_sub === who.c.sub && a.state === "active")?.address;
+    const isActive = (address) => ADDRESSES.some((a) => a.address === address && a.state === "active");
+    if (!teamRoute(req, res, url, { sub: who.c.sub, roles: who.roles, own }, { json, isActive })) res.writeHead(404).end();
+    return;
   }
   if (url.pathname === "/v1/people" || url.pathname.startsWith("/v1/people/") || (url.pathname.startsWith("/v1/me/") && url.pathname !== "/v1/me/address")) return mail(req, res, url);
   res.writeHead(404).end();

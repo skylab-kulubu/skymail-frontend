@@ -20,15 +20,18 @@ export type CommandState = Readonly<{
   inArchive?: boolean;
   /** Yanıtla, Tümünü yanıtla and İlet; off until skymail-backend answers them (ticket 16; src/lib/features.ts). */
   replies?: boolean;
+  /** Ata in the team box; off where the page has no way to assign. */
+  assigns?: boolean;
 }>;
 
 type Command = { action: MessageAction; label: string; icon: LucideIcon; variant?: OverflowAction['variant'] };
 
 /**
- * The command bar's actions in order of importance (SPEC §6.4, §8): writing
- * ones first, then filing, the star, unread and, in the team box, assigning.
+ * The command bar's actions in order of importance (SPEC §6.4, §8): Yanıtla
+ * and, in the team box, Ata first, then the other writing ones, filing, the
+ * star and unread.
  */
-export function messageCommands({ box, starred, readOnly = false, inTrash = false, inArchive = false, replies = true }: CommandState): Command[] {
+export function messageCommands({ box, starred, readOnly = false, inTrash = false, inArchive = false, replies = true, assigns = true }: CommandState): Command[] {
   if (readOnly) return [];
   const commands: Command[] = replies
     ? [
@@ -37,13 +40,14 @@ export function messageCommands({ box, starred, readOnly = false, inTrash = fals
         { action: 'forward', label: 'İlet', icon: Forward },
       ]
     : [];
+  // The team box's own command comes right after Yanıtla (ticket 25), before what folds first.
+  if (box === 'team' && assigns) commands.splice(replies ? 1 : 0, 0, { action: 'assign', label: 'Ata', icon: UserPlus });
   if (inTrash) commands.push({ action: 'restore', label: 'Çöpten çıkar', icon: Undo2 });
   else if (inArchive) commands.push({ action: 'unarchive', label: 'Gelen kutusuna taşı', icon: ArchiveRestore });
   else commands.push({ action: 'archive', label: 'Arşivle', icon: Archive });
   if (!inTrash) commands.push({ action: 'trash', label: 'Çöpe at', icon: Trash2 });
   commands.push(starred ? { action: 'unstar', label: 'Yıldızı kaldır', icon: StarOff } : { action: 'star', label: 'Yıldızla', icon: Star });
   commands.push({ action: 'markUnread', label: 'Okunmadı yap', icon: Mail });
-  if (box === 'team') commands.push({ action: 'assign', label: 'Ata', icon: UserPlus });
   return commands;
 }
 

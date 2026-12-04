@@ -8,7 +8,8 @@
  *   without a role (the address is YK's grant). skymail:use without one, or an
  *   address that is not active yet, shows "Adresin henüz atanmadı."
  * - "info@ / Sahipsiz": YK (skymail:manage) reads and writes, DK
- *   (skymail:read) reads only. "Adresler" is YK's.
+ *   (skymail:read) reads only. "Adresler" too: YK changes it, DK reads the
+ *   whole screen and changes nothing (Yusuf, 2026-12-04).
  * - DK reads every address holder's mail ("Kişiler") and writes nothing.
  * - Anyone with neither a role nor an address gets the 403 page.
  */
@@ -52,12 +53,14 @@ export const CAPABILITIES = {
   teamWrite: (who: Who) => has(who, ROLE.manage),
   /** "Kişiler": every address holder's mail, read-only: DK. */
   people: (who: Who) => has(who, ROLE.read),
-  /** "Adresler": YK. */
-  addresses: (who: Who) => has(who, ROLE.manage),
+  /** "Adresler", read: YK and DK (DK read-only, Yusuf 2026-12-04). */
+  addresses: (who: Who) => has(who, ROLE.manage) || has(who, ROLE.read),
+  /** "Adresler", write (assign, confirm, release, the release question, removal, reassign): YK. */
+  addressWrite: (who: Who) => has(who, ROLE.manage),
   /**
-   * "Yeni posta": from one's own address, or as info@ for YK once sending as
-   * it is there (ticket 18, FEATURES.teamSend). Until then YK without an
-   * address gets no "Yeni posta" at all: it would lead nowhere.
+   * "Yeni posta": from one's own address, or as info@ for YK (ticket 18,
+   * FEATURES.teamSend). With the switch off YK without an address gets no
+   * "Yeni posta" at all: it would lead nowhere.
    */
   compose: (who: Who) => holdsAddress(who) || (FEATURES.teamSend && has(who, ROLE.manage)),
   /** "Ayarlar" (signature, notifications): whoever writes anywhere. */

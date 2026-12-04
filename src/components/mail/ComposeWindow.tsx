@@ -41,6 +41,7 @@ import {
   type SendProblem,
   type SendRecord,
 } from '@/lib/send';
+import { TEAM_ADDRESS } from './addresses';
 import { asRecipient, MAX_MESSAGE_BYTES, type ComposerDraft } from './compose';
 import { Composer, type ComposerAttachment, type ComposerProps } from './Composer';
 import { QuotedMessage } from './QuotedMessage';
@@ -55,6 +56,12 @@ export type ComposeStart =
 export type ComposeWindowProps = Readonly<{
   /** Whose calls: "Benim postalarım" (/v1/me) or "info@ / Sahipsiz" (/v1/team, ticket 25). */
   box: MailBox;
+  /**
+   * A new message on /compose: the box follows Kimden until the draft is made
+   * (info@ writes in the team's drafts, one's own address in one's own); the
+   * draft then keeps its box, as it keeps its Kimden.
+   */
+  boxByFrom?: boolean;
   start: ComposeStart;
   /** Whom the person may send as (src/lib/send.ts fromOptions); never empty. */
   fromOptions: readonly MailAddress[];
@@ -136,8 +143,11 @@ const waitOf = (answer: Answer) => Math.max(1, Number(answer.retryAfter) || 2);
  * be made) the window still sends: a new message, or a reply with the quote
  * the backend adds, straight away with its files.
  */
-export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMismatch = false, layout = 'page', onClose, onChanged }: ComposeWindowProps) {
-  const paths = draftPaths(box);
+export function ComposeWindow({ box, boxByFrom = false, start, fromOptions, signatures = {}, fromMismatch = false, layout = 'page', onClose, onChanged }: ComposeWindowProps) {
+  const boxOf = (from: string | undefined): MailBox => (boxByFrom && start.kind === 'new' && from ? (from === TEAM_ADDRESS ? 'team' : 'personal') : box);
+  // The box the calls go to, read when each call is made (a save queued before Kimden changed included).
+  const boxRef = useRef<MailBox>(boxOf(start.kind === 'new' ? fromOptions[0]?.address : undefined));
+  const pathsNow = () => draftPaths(boxRef.current);
   const [phase, setPhase] = useState<'opening' | 'open' | 'gone'>(start.kind === 'answer' ? 'opening' : 'open');
   const [openFailure, setOpenFailure] = useState<string | null>(null);
   const [initial, setInitial] = useState<ComposerProps['initial']>(() =>
@@ -200,7 +210,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     if (start.kind !== 'answer') return;
     let cancelled = false;
     void (async () => {
-      const defaults = await request('GET', paths.composeDefaults(start.messageId, start.mode));
+      const defaults = await request('GET', pathsNow().composeDefaults(start.messageId, start.mode));
       const shown = defaults.status === 200 ? composeDefaultsFrom(defaults.body) : null;
       if (cancelled) return;
       if (!shown) {
@@ -223,7 +233,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     const sendId = start.kind === 'draft' ? start.draft.lastSendId : undefined;
     if (!sendId) return;
     let cancelled = false;
-    void request('GET', paths.sendRecord(sendId)).then((answer) => {
+    void request('GET', pathsNow().sendRecord(sendId)).then((answer) => {
       const last = answer.status === 200 ? sendRecordFrom(answer.body) : null;
       if (!cancelled && last?.state === 'failed') setLastSendFailed(true);
     });
@@ -242,7 +252,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
       const change = saved.current ? draftSaveRequest(saved.current, fields, draft.current.revision) : null;
       if (!change) return;
       leftWith.current = { revision: draft.current.revision, fields };
-      keepalive('PATCH', paths.draft(draft.current.id), change);
+      keepalive('PATCH', pathsNow().draft(draft.current.id), change);
     };
     // Back from the browser's page cache: the draft is read again, so the window does not save from an old revision.
     const show = (event: PageTransitionEvent) => {
@@ -251,7 +261,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
       leftWith.current = null;
       void enqueue(async () => {
         if (!draft.current) return;
-        const answer = await request('GET', paths.draft(draft.current.id));
+        const answer = await request('GET', pathsNow().draft(draft.current.id));
         const fresh = answer.status === 200 ? draftFrom(answer.body) : null;
         if (!fresh) {
           refusedDraft(answer);
@@ -329,7 +339,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     let stopped = false;
     const poll = window.setInterval(async () => {
       tries += 1;
-      const answer = await request('GET', paths.sendRecord(recordId));
+      const answer = await request('GET', pathsNow().sendRecord(recordId));
       const next = answer.status === 200 ? sendRecordFrom(answer.body) : null;
       if (stopped) return;
       if (next) {
@@ -349,8 +359,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
       stopped = true;
       window.clearInterval(poll);
     };
-    // The record's path follows the box, which does not change in a window.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // The record's path follows the box, read when each poll is made; a sent message's box no longer changes.
   }, [recordId]);
 
   /** A new draft: what the window says; a reply's or a forward's names what it answers and the files it carries. */
@@ -413,7 +422,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
       // A reply's recipients and subject are given: its draft waits for a word of the person's own.
       if (!make && !worthKeeping(latest.current)) return false;
       setSaveState('saving');
-      answer = await request('POST', paths.drafts, { json: newRequest(fields) });
+      answer = await request('POST', pathsNow().drafts, { json: newRequest(fields) });
       const made = answer.status === 201 ? draftFrom(answer.body) : null;
       if (made) {
         draft.current = { id: made.id, revision: made.revision };
@@ -440,7 +449,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
           : { ...newDraftRequest(fields), from: undefined, revision: draft.current.revision };
       if (!change) return true;
       setSaveState('saving');
-      answer = await request('PATCH', paths.draft(draft.current.id), { json: change });
+      answer = await request('PATCH', pathsNow().draft(draft.current.id), { json: change });
       const kept = answer.status === 200 ? draftFrom(answer.body) : null;
       if (kept) {
         draft.current = { id: kept.id, revision: kept.revision };
@@ -472,8 +481,14 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     if (latest.current && draftSaveRequest(fields, draftFieldsOf(latest.current), 1)) scheduleSave();
   };
 
+  /** Before the draft is made, the box follows the Kimden chosen. */
+  const follow = (from: string) => {
+    if (!draft.current) boxRef.current = boxOf(from);
+  };
+
   const onChange = (next: ComposerDraft) => {
     latest.current = next;
+    follow(next.from);
     touched.current = true;
     setFeedback(null);
     scheduleSave();
@@ -507,7 +522,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
       return;
     }
     mark({ status: 'uploading', progress: 0, error: undefined });
-    const answer = await request('POST', paths.attachments(draft.current.id), {
+    const answer = await request('POST', pathsNow().attachments(draft.current.id), {
       files: items.map((item) => item.file).filter((file): file is File => Boolean(file)),
       progress: (percent) => mark({ progress: percent }),
     });
@@ -549,7 +564,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     setFiles((current) => current.map((one) => (one.id === id ? { ...one, status: 'uploading', progress: undefined } : one)));
     void enqueue(async () => {
       if (!draft.current) return;
-      const answer = await request('DELETE', paths.attachment(draft.current.id, serverId));
+      const answer = await request('DELETE', pathsNow().attachment(draft.current.id, serverId));
       const kept = answer.status === 200 ? draftFrom(answer.body) : null;
       if (kept) {
         draft.current = { id: kept.id, revision: kept.revision };
@@ -564,6 +579,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
   /** One try of the send, in the queue: the draft's, or the message straight away when no draft is kept. */
   async function sendNow(composed: ComposerDraft): Promise<void> {
     latest.current = composed;
+    follow(composed.from);
     stopTimer();
     let path: string;
     let options: Parameters<typeof request>[2];
@@ -580,14 +596,14 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     }
     if (kept && draft.current) {
       const current = draft.current;
-      path = paths.send(current.id, current.revision);
+      path = pathsNow().send(current.id, current.revision);
       options = {};
       signature = `taslak ${current.id} ${current.revision}`;
     } else {
       const carried = filesRef.current.filter((item) => item.carriedId).map((item) => item.carriedId!);
       const message = answering?.mode === 'forward' ? { ...sendMessageOf(composed), original_attachments: carried } : sendMessageOf(composed);
       const local = filesRef.current.filter((item) => item.file).map((item) => item.file!);
-      path = answering ? paths.answer(answering.messageId, answering.mode) : paths.messages;
+      path = answering ? pathsNow().answer(answering.messageId, answering.mode) : pathsNow().messages;
       options = local.length > 0 ? { message, files: local } : { json: message };
       signature = sendSignature(message, local);
     }
@@ -658,6 +674,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     if (inFlight.current) return;
     inFlight.current = true;
     latest.current = composed;
+    follow(composed.from);
     setSending(true);
     setFeedback(null);
     void enqueue(() => sendNow(composed)).finally(() => {
@@ -676,7 +693,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     void enqueue(async () => {
       const current = draft.current;
       if (!current) return;
-      const answer = await request('PATCH', paths.draft(current.id), { json: { quote: 'none', revision: current.revision } satisfies DraftRequest });
+      const answer = await request('PATCH', pathsNow().draft(current.id), { json: { quote: 'none', revision: current.revision } satisfies DraftRequest });
       const kept = answer.status === 200 ? draftFrom(answer.body) : null;
       if (!kept) {
         if (!refusedDraft(answer)) setFeedback({ text: draftProblemText(sendProblemFrom(answer.status, answer.body).code, answer.status, original) });
@@ -698,7 +715,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
       blocked.current = true;
       const current = draft.current;
       if (current) {
-        const answer = await request('DELETE', paths.remove(current.id, current.revision));
+        const answer = await request('DELETE', pathsNow().remove(current.id, current.revision));
         if (answer.status !== 204 && answer.status !== 404) {
           blocked.current = false;
           if (refusedDraft(answer)) throw new Error(draftProblemText('mail.draft_changed', 409));
@@ -739,7 +756,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
   const reopen = () =>
     void enqueue(async () => {
       if (!draft.current) return;
-      const answer = await request('GET', paths.draft(draft.current.id));
+      const answer = await request('GET', pathsNow().draft(draft.current.id));
       const fresh = answer.status === 200 ? draftFrom(answer.body) : null;
       if (!fresh) {
         if (!refusedDraft(answer)) setSaveError(draftProblemText(sendProblemFrom(answer.status, answer.body).code, answer.status));
@@ -785,6 +802,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
     setSettled(false);
     setSaveState('idle');
     setInitial({ from: fromOptions[0].address });
+    boxRef.current = boxOf(fromOptions[0].address);
     setRound((value) => value + 1);
   };
 
@@ -843,7 +861,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
           className="py-16"
         >
           <div className="flex flex-wrap justify-center gap-2">
-            <Link href={box === 'team' ? '/team/sent' : '/sent'} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}>
+            <Link href={boxRef.current === 'team' ? '/team/sent' : '/sent'} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}>
               Gönderilmiş
             </Link>
             {layout === 'page' ? (
@@ -910,8 +928,10 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
   // What the send quotes below the text, shown folded under the window.
   const quotedId = start.kind === 'answer' ? start.messageId : start.kind === 'draft' && start.draft.quote !== 'none' ? start.draft.originalId : undefined;
 
-  // Kimden is chosen before the draft is made; a draft keeps the address it was made from.
-  const shownFrom = hasDraft || start.kind !== 'new' ? fromOptions.filter((option) => option.address === initial.from).slice(0, 1) : fromOptions;
+  // Kimden is chosen before the draft is made (a reply's too: in the team box info@ or one's own address,
+  // SPEC §7.1); a draft keeps the address it was made from.
+  const choosable = !hasDraft && start.kind !== 'draft' && fromOptions.some((option) => option.address === initial.from);
+  const shownFrom = choosable ? fromOptions : fromOptions.filter((option) => option.address === initial.from).slice(0, 1);
 
   return frame(
     <>
@@ -939,7 +959,7 @@ export function ComposeWindow({ box, start, fromOptions, signatures = {}, fromMi
         onDiscard={hasDraft ? discard : undefined}
         onClose={close}
         focusBody={start.kind === 'answer' && start.mode !== 'forward'}
-        quoted={quotedId && quoteOn ? <QuotedMessage path={`${MAIL_FILE_PREFIX}${MAILBOX_BASE[box]}/messages/${quotedId}`} /> : undefined}
+        quoted={quotedId && quoteOn ? <QuotedMessage path={`${MAIL_FILE_PREFIX}${MAILBOX_BASE[boxRef.current]}/messages/${quotedId}`} /> : undefined}
       />
     </>,
   );

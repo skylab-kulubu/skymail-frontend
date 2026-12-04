@@ -7,22 +7,13 @@
  * (a component cannot cross from a Server Component into StateCard).
  */
 import { AppShellFill, Button, ErrorScenePage, Notice, StateCard } from '@skylab-kulubu/skylcn-ui';
-import { CircleAlert, Inbox, Lock, LogOut, Mail, MailX, UserX, Users } from 'lucide-react';
+import { CircleAlert, Lock, LogOut, Mail, MailX, UserX, Users } from 'lucide-react';
 import { AuthScreen } from '@/components/auth/AuthScreen';
 import type { OwnAddress } from '@/lib/access';
 import { signOutOfKeycloak } from '@/lib/auth/actions';
 
 function Centered({ children }: { children: React.ReactNode }) {
   return <AppShellFill className="items-center justify-center">{children}</AppShellFill>;
-}
-
-/** A page whose content comes with a later ticket (lists 23 and 25, writing 24). */
-export function ViewPlaceholder({ title }: { title: string }) {
-  return (
-    <Centered>
-      <StateCard icon={Inbox} title={title} level={2} description="Bu görünüm henüz hazır değil." />
-    </Centered>
-  );
 }
 
 /** "Benim postalarım" for someone whose address is missing or not active yet (SPEC §4). */
