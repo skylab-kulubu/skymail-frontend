@@ -34,8 +34,8 @@ async function writes(): Promise<boolean> {
   return access !== null && can(access, 'addressWrite');
 }
 
-/** One change of a row (src/lib/address-admin.ts addressActions), but the reassignment. */
-export async function changeAddress(action: Exclude<AddressAction, 'reassign'>, address: string, ownerSub?: string): Promise<AddressOutcome> {
+/** One change of a row (src/lib/address-admin.ts addressActions), but the reassignment and taking one back. */
+export async function changeAddress(action: Exclude<AddressAction, 'reassign' | 'revokeReassignment'>, address: string, ownerSub?: string): Promise<AddressOutcome> {
   if (!isClubAddress(address)) return BAD;
   if (!(await writes())) return FORBIDDEN;
   const path = `/v1/addresses/${encodeURIComponent(address)}`;
@@ -55,6 +55,8 @@ export async function changeAddress(action: Exclude<AddressAction, 'reassign'>, 
       return outcomeOf(await call(`${path}/request-removal`, {}));
     case 'confirmRemoved':
       return outcomeOf(await call(`${path}/confirm-removed`, {}));
+    case 'retryExchange':
+      return outcomeOf(await call(`${path}/exchange-retry`, {}));
     default:
       return BAD;
   }

@@ -8,8 +8,12 @@ import {
   addressSummary,
   ERASED_OWNER,
   filterAddresses,
+  exchangeText,
   isClubAddress,
   planFileName,
+  reassignmentsByAddress,
+  reassignmentsFrom,
+  reassignmentText,
 } from './address-admin';
 
 const A = '4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12';
@@ -17,7 +21,7 @@ const B = '8d0f5c2e-6b1a-4c3e-9f27-5a1d3b7e9c41';
 const C = '5f4e3d2c-1b0a-4f9e-8d7c-6b5a4f3e2d1c';
 
 const rows = [
-  { address: 'ayse.yilmaz@yildizskylab.com', owner_sub: A, state: 'active', in_yk: true, exchange_confirmed_at: '2026-12-01T09:00:00Z', account_sync: { state: 'synced', error_class: null } },
+  { address: 'ayse.yilmaz@yildizskylab.com', owner_sub: A, owner_name: 'Ayşe Yılmaz', state: 'active', in_yk: true, exchange_confirmed_at: '2026-12-01T09:00:00Z', account_sync: { state: 'synced', error_class: null } },
   { address: 'ali.veli@yildizskylab.com', owner_sub: B, state: 'active', in_yk: false, release_question: { id: 3, opened_at: '2026-12-03T01:00:00Z' }, account_sync: { state: 'failed', error_class: 'address_taken' } },
   { address: 'deniz.ak@yildizskylab.com', owner_sub: '3c5e7a9b-2d4f-4b6a-8c0e-1a3b5c7d9e2f', state: 'pending', in_yk: null, assigned_at: '2026-12-03T10:00:00Z' },
   { address: 'eski.uye@yildizskylab.com', owner_sub: C, state: 'released', released_at: '2026-11-01T10:00:00Z', quarantine_until: '2027-11-01T10:00:00Z' },
@@ -78,6 +82,58 @@ describe('Adresler', () => {
     assert.equal(addressFailureText({ ok: false, status: 409, code: 'mail.person_still_active' }), 'Kişinin adresi hâlâ etkin; önce bırak.');
     assert.equal(addressFailureText({ ok: false, status: 409, code: 'toString' }), 'İşlem tamamlanamadı. Yeniden dene.');
     assert.equal(addressFailureText({ ok: false, status: 403 }), 'Bu işlem için yetkin yok.');
+  });
+
+  it("shows the owner's name and finds a row by it, Turkish letters or not", () => {
+    assert.equal(records.find((r) => r.address === 'ayse.yilmaz@yildizskylab.com')!.ownerName, 'Ayşe Yılmaz');
+    assert.equal(records.find((r) => r.address === 'deniz.ak@yildizskylab.com')!.ownerName, null);
+    assert.deepEqual(filterAddresses(records, 'all', 'ayşe').map((r) => r.address), ['ayse.yilmaz@yildizskylab.com']);
+    assert.deepEqual(filterAddresses(records, 'all', 'YILMAZ').map((r) => r.address), ['ayse.yilmaz@yildizskylab.com']);
+    assert.deepEqual(filterAddresses(records, 'all', 'yılmaz').map((r) => r.address), ['ayse.yilmaz@yildizskylab.com']);
+  });
+
+  it("puts each open reassignment on the leaver's row, offers taking it back there and keeps it under its filter", () => {
+    const open = reassignmentsFrom([
+      { id: 7, from_sub: C, to_sub: A, to_address: 'ayse.yilmaz@yildizskylab.com', messages: 3, assigned_at: '2026-12-04T10:00:00Z', revoked_at: null },
+      { id: 8, from_sub: ERASED_OWNER, to_sub: A, to_address: 'ayse.yilmaz@yildizskylab.com', messages: 1, revoked_at: null },
+      { id: 9, from_sub: C, to_sub: A, to_address: 'ayse.yilmaz@yildizskylab.com', messages: 0, revoked_at: '2026-12-05T10:00:00Z' },
+      { id: 'x', from_sub: C, to_sub: A },
+    ]);
+    assert.deepEqual(open.map((r) => r.id), [8, 7]);
+    const byRow = reassignmentsByAddress(records, open);
+    assert.deepEqual([...byRow.keys()], ['eski.uye@yildizskylab.com']);
+    const eski = records.find((r) => r.address === 'eski.uye@yildizskylab.com')!;
+    assert.deepEqual(addressActions(eski, records, byRow.get(eski.address)), ['giveBack', 'reassign', 'requestRemoval', 'revokeReassignment']);
+    assert.equal(reassignmentText(open[1], records), 'Postası devredildi: Ayşe Yılmaz (ayse.yilmaz@yildizskylab.com), 3 ileti, 4 Ara 2026');
+    assert.deepEqual(filterAddresses(records, 'reassigned', '', byRow).map((r) => r.address), ['eski.uye@yildizskylab.com']);
+    // Back with an address again: the reassignment moves to that row, where taking it back gives the mail back.
+    const again = addressRecordsFrom([...rows, { address: 'eski.yeni@yildizskylab.com', owner_sub: C, state: 'pending' }]);
+    const moved = reassignmentsByAddress(again, open);
+    assert.deepEqual([...moved.keys()], ['eski.yeni@yildizskylab.com']);
+    const yeni = again.find((r) => r.address === 'eski.yeni@yildizskylab.com')!;
+    assert.deepEqual(addressActions(yeni, again, moved.get(yeni.address)), ['confirmExchange', 'cancel', 'revokeReassignment']);
+  });
+
+  it("says how the address's Exchange command stands (auto mode) and sends a failed one again", () => {
+    const auto = addressRecordsFrom([
+      { address: 'yeni.kisi@yildizskylab.com', owner_sub: A, state: 'pending', exchange: { state: 'failed', reason: 'address_in_use' } },
+      { address: 'yolda@yildizskylab.com', owner_sub: B, state: 'pending', exchange: { state: 'published', reason: null } },
+      { address: 'giden@yildizskylab.com', owner_sub: C, state: 'released', removal_requested_at: '2026-12-02T10:00:00Z', exchange: { state: 'expired', reason: null } },
+      { address: 'etkin@yildizskylab.com', owner_sub: ERASED_OWNER, state: 'active', exchange: { state: 'failed', reason: 'rejected' } },
+      { address: 'tamam@yildizskylab.com', owner_sub: '3c5e7a9b-2d4f-4b6a-8c0e-1a3b5c7d9e2f', state: 'pending', exchange: { state: 'succeeded', reason: null } },
+    ]);
+    const by = (address: string) => auto.find((r) => r.address === address)!;
+    assert.equal(exchangeText(by('yeni.kisi@yildizskylab.com')), "Exchange'e eklenemedi: adres Exchange'te başka bir alıcıda");
+    assert.deepEqual(addressActions(by('yeni.kisi@yildizskylab.com'), auto), ['retryExchange', 'confirmExchange', 'cancel']);
+    assert.equal(exchangeText(by('yolda@yildizskylab.com')), "Exchange'e ekleniyor");
+    assert.deepEqual(addressActions(by('yolda@yildizskylab.com'), auto), ['confirmExchange', 'cancel']);
+    assert.equal(exchangeText(by('giden@yildizskylab.com')), 'Exchange yanıt vermedi; yeniden gönder');
+    assert.equal(addressActions(by('giden@yildizskylab.com'), auto)[0], 'retryExchange');
+    // Active, or done: nothing to say, nothing to send again.
+    assert.equal(exchangeText(by('etkin@yildizskylab.com')), null);
+    assert.equal(addressActions(by('etkin@yildizskylab.com'), auto).includes('retryExchange'), false);
+    assert.equal(by('tamam@yildizskylab.com').exchange, null);
+    assert.equal(addressFailureText({ ok: false, status: 409, code: 'address.exchange_in_progress' }), 'Adresin Exchange komutu yolda; sonucunu bekle.');
   });
 
   it("names the plan's file after Istanbul's day", () => {

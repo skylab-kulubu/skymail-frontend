@@ -14,9 +14,18 @@ export const ERASED_OWNER = '00000000-0000-4000-8000-000000000000';
 /** How far an active address is written to its owner's account as their Club e-mail (ticket 32). */
 export type AccountSync = 'pending' | 'failedTaken' | 'failed';
 
+/**
+ * The address's last Exchange command (EXCHANGE_ALIAS_MODE=auto; SPEC §5):
+ * on its way, failed for good with the worker's reason, or expired with no
+ * answer. Done (succeeded), and manual mode, are null: nothing to say.
+ */
+export type ExchangeStatus = Readonly<{ state: 'sending' } | { state: 'failed'; reason: string | null } | { state: 'expired' }>;
+
 export type AddressRecord = Readonly<{
   address: string;
   ownerSub: string;
+  /** "Ad Soyad" as core gives it now; null when it gives none (erasing, erased, no longer a Member, core not answering). */
+  ownerName: string | null;
   state: AddressState;
   /** Pending or active: false when core last said the owner is not in YK; null when unknown. */
   inYk: boolean | null;
@@ -30,6 +39,7 @@ export type AddressRecord = Readonly<{
   releasedAt?: string;
   quarantineUntil?: string;
   removalRequested: boolean;
+  exchange: ExchangeStatus | null;
 }>;
 
 const STATES: readonly AddressState[] = ['pending', 'active', 'released', 'available', 'removed'];
@@ -45,6 +55,16 @@ export function isSub(value: unknown): value is string {
 }
 
 const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
+
+function exchangeOf(row: Record<string, unknown>): ExchangeStatus | null {
+  const command = row.exchange;
+  if (!command || typeof command !== 'object') return null;
+  const { state, reason } = command as Record<string, unknown>;
+  if (state === 'pending' || state === 'published') return { state: 'sending' };
+  if (state === 'failed') return { state: 'failed', reason: typeof reason === 'string' && reason ? reason : null };
+  if (state === 'expired') return { state: 'expired' };
+  return null;
+}
 
 function syncOf(row: Record<string, unknown>): AccountSync | null {
   const sync = row.account_sync;
@@ -69,6 +89,7 @@ export function addressRecordsFrom(data: unknown): AddressRecord[] {
     out.push({
       address: row.address,
       ownerSub: row.owner_sub,
+      ownerName: text(row.owner_name)?.trim() || null,
       state,
       inYk: live && typeof row.in_yk === 'boolean' ? row.in_yk : null,
       ownerErasing: live && row.owner_erasing === true,
@@ -79,6 +100,7 @@ export function addressRecordsFrom(data: unknown): AddressRecord[] {
       releasedAt: text(row.released_at),
       quarantineUntil: text(row.quarantine_until),
       removalRequested: Boolean(text(row.removal_requested_at)) && !text(row.removed_at),
+      exchange: exchangeOf(row),
     });
   }
   return out.sort((a, b) => a.address.localeCompare(b.address, 'tr'));
@@ -99,11 +121,12 @@ export function addressSummary(records: readonly AddressRecord[]): AddressSummar
   };
 }
 
-export type AddressFilter = 'all' | 'active' | 'pending' | 'released' | 'available' | 'removed' | 'notInYk' | 'question';
+export type AddressFilter = 'all' | 'active' | 'pending' | 'released' | 'available' | 'removed' | 'notInYk' | 'question' | 'reassigned';
 
 export const ADDRESS_FILTERS: readonly { value: AddressFilter; label: string }[] = [
   { value: 'all', label: 'Tümü' },
   { value: 'question', label: 'Karar bekleyen' },
+  { value: 'reassigned', label: 'Postası devredilen' },
   { value: 'active', label: 'Etkin' },
   { value: 'pending', label: 'Exchange bekliyor' },
   { value: 'notInYk', label: "YK'da değil" },
@@ -112,11 +135,21 @@ export const ADDRESS_FILTERS: readonly { value: AddressFilter; label: string }[]
   { value: 'removed', label: 'Kaldırılmış' },
 ];
 
-/** The rows a filter and the search keep. */
-export function filterAddresses(records: readonly AddressRecord[], filter: AddressFilter, query = ''): AddressRecord[] {
-  const q = query.trim().toLowerCase();
+/** Text as the search compares it: lower-case, Turkish letters and marks folded ("Kıvanç" is "kivanc"). */
+function searchFold(value: string): string {
+  return value.toLocaleLowerCase('tr-TR').normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i');
+}
+
+/** The rows a filter and the search (the address or the owner's name) keep; `reassigned` keeps the rows that show an open reassignment. */
+export function filterAddresses(
+  records: readonly AddressRecord[],
+  filter: AddressFilter,
+  query = '',
+  reassigned: ReadonlyMap<string, readonly OpenReassignment[]> = new Map(),
+): AddressRecord[] {
+  const q = searchFold(query.trim());
   return records.filter((record) => {
-    if (q && !record.address.includes(q)) return false;
+    if (q && !record.address.includes(q) && !searchFold(record.ownerName ?? '').includes(q)) return false;
     switch (filter) {
       case 'all':
         return true;
@@ -124,6 +157,8 @@ export function filterAddresses(records: readonly AddressRecord[], filter: Addre
         return record.inYk === false;
       case 'question':
         return record.releaseQuestion;
+      case 'reassigned':
+        return reassigned.has(record.address);
       default:
         return record.state === filter;
     }
@@ -146,7 +181,11 @@ export type AddressAction =
   | 'reassign'
   /** The alias asked off Exchange, and said to be off (POST …/request-removal, …/confirm-removed). */
   | 'requestRemoval'
-  | 'confirmRemoved';
+  | 'confirmRemoved'
+  /** Auto mode: the failed or expired Exchange command sent again (POST …/exchange-retry). */
+  | 'retryExchange'
+  /** The row's newest open reassignment taken back (POST /v1/team/reassign/{id}/revoke). */
+  | 'revokeReassignment';
 
 export const ACTION_LABEL: Readonly<Record<AddressAction, string>> = {
   confirmExchange: "Exchange'te eklendi",
@@ -158,6 +197,8 @@ export const ACTION_LABEL: Readonly<Record<AddressAction, string>> = {
   reassign: 'İletileri devret',
   requestRemoval: "Exchange'ten kaldırılsın",
   confirmRemoved: "Exchange'ten kaldırıldı",
+  retryExchange: "Exchange'e yeniden gönder",
+  revokeReassignment: 'Devri geri al',
 };
 
 /**
@@ -167,20 +208,79 @@ export const ACTION_LABEL: Readonly<Record<AddressAction, string>> = {
  * address.owner_has_address and mail.person_still_active), and never after
  * their account was erased.
  */
-export function addressActions(record: AddressRecord, records: readonly AddressRecord[]): AddressAction[] {
+export function addressActions(record: AddressRecord, records: readonly AddressRecord[], reassignments: readonly OpenReassignment[] = []): AddressAction[] {
+  const actions: AddressAction[] = [];
+  // A command that failed for good or got no answer is sent again only while Exchange still has work for the row.
+  const retry = (record.exchange?.state === 'failed' || record.exchange?.state === 'expired') && (record.state === 'pending' || (record.removalRequested && record.state !== 'removed'));
+  if (retry) actions.push('retryExchange');
   switch (record.state) {
     case 'pending':
-      return ['confirmExchange', 'cancel'];
+      actions.push('confirmExchange', 'cancel');
+      break;
     case 'active':
-      return record.releaseQuestion ? ['answerRelease', 'answerKeep'] : ['release'];
+      actions.push(...(record.releaseQuestion ? (['answerRelease', 'answerKeep'] as const) : (['release'] as const)));
+      break;
     default: {
-      const actions: AddressAction[] = [];
       const holdsAnother = records.some((other) => other.ownerSub === record.ownerSub && (other.state === 'pending' || other.state === 'active'));
       if (record.ownerSub !== ERASED_OWNER && !holdsAnother) actions.push('giveBack', 'reassign');
       if (record.state !== 'removed') actions.push(record.removalRequested ? 'confirmRemoved' : 'requestRemoval');
-      return actions;
     }
   }
+  if (reassignments.length > 0) actions.push('revokeReassignment');
+  return actions;
+}
+
+/** An open reassignment (GET /v1/team/reassignments?state=open): the leaver's mail given to a successor's active address. */
+export type OpenReassignment = Readonly<{ id: number; fromSub: string; toSub: string; toAddress: string; messages: number; assignedAt?: string }>;
+
+/** The rows of GET /v1/team/reassignments the screen can show, newest first; the revoked ones are left out. */
+export function reassignmentsFrom(data: unknown): OpenReassignment[] {
+  if (!Array.isArray(data)) return [];
+  const out: OpenReassignment[] = [];
+  for (const item of data) {
+    if (!item || typeof item !== 'object') continue;
+    const row = item as Record<string, unknown>;
+    if (typeof row.id !== 'number' || !Number.isSafeInteger(row.id) || row.id < 1 || !isSub(row.from_sub) || !isSub(row.to_sub) || row.revoked_at) continue;
+    out.push({
+      id: row.id,
+      fromSub: row.from_sub,
+      toSub: row.to_sub,
+      toAddress: typeof row.to_address === 'string' ? row.to_address : '',
+      messages: typeof row.messages === 'number' && row.messages >= 0 ? row.messages : 0,
+      assignedAt: text(row.assigned_at),
+    });
+  }
+  return out.sort((a, b) => b.id - a.id);
+}
+
+/**
+ * The row that shows each leaver's open reassignments, by address: the
+ * leaver's pending or active address when they hold one again (their mail
+ * may go back to them), else their most recently released one. A
+ * reassignment of someone with no row is not shown.
+ */
+export function reassignmentsByAddress(records: readonly AddressRecord[], reassignments: readonly OpenReassignment[]): Map<string, OpenReassignment[]> {
+  const home = new Map<string, AddressRecord>();
+  const rank = (r: AddressRecord) => (r.state === 'pending' || r.state === 'active' ? '9' : (r.releasedAt ?? ''));
+  for (const record of records) {
+    const current = home.get(record.ownerSub);
+    if (!current || rank(record) > rank(current)) home.set(record.ownerSub, record);
+  }
+  const out = new Map<string, OpenReassignment[]>();
+  for (const reassignment of reassignments) {
+    const record = home.get(reassignment.fromSub);
+    if (!record || reassignment.fromSub === ERASED_OWNER) continue;
+    out.set(record.address, [...(out.get(record.address) ?? []), reassignment]);
+  }
+  return out;
+}
+
+/** The line under a leaver's row for each open reassignment: whose address got how many messages, and when. */
+export function reassignmentText(reassignment: OpenReassignment, records: readonly AddressRecord[]): string {
+  const successor = records.find((r) => r.ownerSub === reassignment.toSub && r.ownerName)?.ownerName;
+  const to = successor ? `${successor} (${reassignment.toAddress})` : reassignment.toAddress || 'halef';
+  const day = dayText(reassignment.assignedAt);
+  return `Postası devredildi: ${to}, ${reassignment.messages} ileti${day ? `, ${day}` : ''}`;
 }
 
 export const STATE_LABEL: Readonly<Record<AddressState, string>> = {
@@ -263,7 +363,36 @@ const CODE_TEXT: Readonly<Record<string, string>> = {
   'mail.person_not_found': 'Kişinin adresi yok.',
   'mail.assignee_not_active': 'Seçilen adres etkin değil.',
   'mail.reassignment_not_found': 'Devir zaten geri alınmış.',
+  'address.exchange_manual': "Exchange elle güncelleniyor: planı indir, Exchange'te yapınca onayla.",
+  'address.exchange_in_progress': "Adresin Exchange komutu yolda; sonucunu bekle.",
+  'address.no_exchange_work': "Adres için Exchange'te yapılacak iş yok.",
 };
+
+/** Why the Exchange worker could not apply the command (skymail-backend addresses.Exchange reason). */
+const EXCHANGE_REASON: Readonly<Record<string, string>> = {
+  address_in_use: "adres Exchange'te başka bir alıcıda",
+  primary_address: 'adres bir kutunun birincil adresi',
+  invalid_alias: 'Exchange adresi geçersiz saydı',
+  rejected: 'Exchange reddetti',
+};
+
+/** The row's line for its Exchange command (auto mode); null when there is nothing to say. */
+export function exchangeText(record: AddressRecord): string | null {
+  const exchange = record.exchange;
+  if (!exchange) return null;
+  const adding = record.state === 'pending';
+  if (!adding && !record.removalRequested) return null;
+  switch (exchange.state) {
+    case 'sending':
+      return adding ? "Exchange'e ekleniyor" : "Exchange'ten kaldırılıyor";
+    case 'failed': {
+      const why = exchange.reason ? EXCHANGE_REASON[exchange.reason] : undefined;
+      return `${adding ? "Exchange'e eklenemedi" : "Exchange'ten kaldırılamadı"}${why ? `: ${why}` : ''}`;
+    }
+    case 'expired':
+      return "Exchange yanıt vermedi; yeniden gönder";
+  }
+}
 
 /** What the person is told when a change did not go through. */
 export function addressFailureText(outcome: Extract<AddressOutcome, { ok: false }>): string {
