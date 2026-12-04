@@ -10,8 +10,8 @@ import { PROFILES } from "./fixtures/session";
  */
 test.describe.configure({ mode: "serial" });
 
-type Change = { sub: string; action: string; address?: string; from_sub?: string; to_sub?: string };
-type Log = { changes: Change[]; denied: { sub: string }[] };
+type Change = { sub: string; action: string; address?: string; owner_sub?: string; from_sub?: string; to_sub?: string };
+type Log = { changes: Change[]; denied: { sub: string }[]; searches: string[] };
 
 async function backendLog(page: Page): Promise<Log> {
   return (await (await page.request.get(`${E2E_BACKEND_URL}/__log`)).json()) as Log;
@@ -43,7 +43,7 @@ test("DK reads the whole of Adresler and changes nothing: no button, no write se
   // Every row is there, the open release question too (this test runs before YK answers it), and no row has a button.
   await expect(row(page, "can.ozturk@yildizskylab.com").getByText("YK'dan çıktı. Adres bırakılsın mı?")).toBeVisible();
   await expect(list.getByRole("button")).toHaveCount(0);
-  for (const name of ["Bırak", "Kalsın", "Geri ver", "İletileri devret", "Exchange'te eklendi", "Atamayı geri al"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+  for (const name of ["Adres ver", "Bırak", "Kalsın", "Geri ver", "İletileri devret", "Exchange'te eklendi", "Atamayı geri al"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
   await page.getByRole("searchbox", { name: "Adres ara" }).fill("ece");
   await expect(list.getByRole("listitem")).toHaveCount(1);
 
@@ -54,6 +54,65 @@ test("DK reads the whole of Adresler and changes nothing: no button, no write se
 
   await page.waitForTimeout(1000);
   expect((await backendLog(page)).denied.filter((d) => d.sub === PROFILES.dk.sub)).toEqual([]);
+});
+
+test("Adres ver: YK finds any Member by name and gives the suggested ad.soyad address, checked as it is typed", async ({ page, signIn }) => {
+  await signIn("yk");
+  await page.goto("/addresses");
+  await page.getByRole("button", { name: "Adres ver", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Adres ver" });
+  const give = dialog.getByRole("button", { name: "Ver", exact: true });
+  await expect(give).toBeDisabled();
+
+  // Someone who already has an address is named with it and cannot be given a second.
+  await dialog.getByRole("combobox", { name: "Üye" }).fill("ayşe yıl");
+  await page.getByRole("option", { name: /^Ayşe Yılmaz/ }).click();
+  await expect(dialog.getByText("Ayşe Yılmaz kişisinin adresi var: ayse.yilmaz@yildizskylab.com (Etkin).")).toBeVisible();
+  await expect(dialog.getByRole("textbox", { name: "Adres" })).toHaveCount(0);
+  await expect(give).toBeDisabled();
+  await dialog.getByRole("button", { name: "Vazgeç" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  // Any Member, in YK or not; the search is the name without Turkish letters too.
+  await page.getByRole("button", { name: "Adres ver", exact: true }).click();
+  await dialog.getByRole("combobox", { name: "Üye" }).fill("gul");
+  await expect(page.getByRole("option")).toHaveCount(2);
+  await page.getByRole("option", { name: /^Gülşen Öztürk/ }).click();
+  const field = dialog.getByRole("textbox", { name: "Adres" });
+  await expect(field).toHaveValue("gulsen.ozturk");
+  await expect(give).toBeEnabled();
+
+  for (const [typed, problem] of [
+    ["gülşen", "Yalnız a–z, rakam, nokta ve tire."],
+    ["gulsen..ozturk", "Nokta ya da tire başta, sonda ya da yan yana olamaz."],
+    ["info", "Bu adres ayrılmış; kimseye verilmez."],
+  ]) {
+    await field.fill(typed);
+    await expect(dialog.getByText(problem)).toBeVisible();
+    await expect(give).toBeDisabled();
+  }
+  // Capitals are lower-cased, a pasted domain dropped.
+  await field.fill("Gulsen.Ozturk@yildizskylab.com");
+  await expect(field).toHaveValue("gulsen.ozturk");
+  await give.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "gulsen.ozturk@yildizskylab.com verildi. Exchange'te eklenince etkin olur." })).toBeVisible();
+  await expect(row(page, "gulsen.ozturk@yildizskylab.com").getByText("Exchange bekliyor", { exact: true })).toBeVisible();
+  expect((await changes(page)).filter((c) => c.action === "give")).toEqual([
+    expect.objectContaining({ address: "gulsen.ozturk@yildizskylab.com", owner_sub: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d" }),
+  ]);
+  // One search a typed line, never a search per key.
+  expect((await backendLog(page)).searches).toEqual(expect.arrayContaining(["ayşe yıl", "gul"]));
+});
+
+test("with no address given yet, the empty list offers Adres ver too", async ({ page, signIn }) => {
+  await signIn("ykFirst");
+  await page.goto("/addresses");
+  await expect(page.getByRole("heading", { name: "Henüz adres yok" })).toBeVisible();
+  const buttons = page.getByRole("button", { name: "Adres ver", exact: true });
+  await expect(buttons).toHaveCount(2);
+  await buttons.last().click();
+  await expect(page.getByRole("dialog", { name: "Adres ver" })).toBeVisible();
 });
 
 test("YK sees every address with the strip, the filters and what each row waits for", async ({ page, signIn }) => {

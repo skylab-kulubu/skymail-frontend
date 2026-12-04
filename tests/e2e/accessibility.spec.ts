@@ -15,7 +15,7 @@ import type { Profile } from "./fixtures/session";
 
 const KAGAN = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 
-const SCREENS: { name: string; profile: Profile | null; path: string; ready: (page: Page) => Locator }[] = [
+const SCREENS: { name: string; profile: Profile | null; path: string; ready: (page: Page) => Locator; open?: (page: Page) => Promise<Locator> }[] = [
   { name: "Giriş", profile: null, path: "/login", ready: (page) => page.getByRole("button", { name: "SKY LAB ile giriş yap" }) },
   {
     name: "Gelen",
@@ -31,6 +31,21 @@ const SCREENS: { name: string; profile: Profile | null; path: string; ready: (pa
     ready: (page) => page.getByRole("list", { name: "İletiler" }).filter({ visible: true }).getByRole("listitem").first(),
   },
   { name: "Adresler", profile: "yk", path: "/addresses", ready: (page) => page.getByRole("heading", { name: "Adresler", level: 1 }) },
+  {
+    // The window over the list: a Member found and chosen, the address filled in and found wrong.
+    name: "Adresler: Adres ver",
+    profile: "yk",
+    path: "/addresses",
+    ready: (page) => page.getByRole("heading", { name: "Adresler", level: 1 }),
+    open: async (page) => {
+      await page.getByRole("button", { name: "Adres ver", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Adres ver" });
+      await dialog.getByRole("combobox", { name: "Üye" }).fill("gul");
+      await page.getByRole("option", { name: /^Gülay Şahin/ }).click();
+      await dialog.getByRole("textbox", { name: "Adres" }).fill("gulay..sahin");
+      return dialog.getByText("Nokta ya da tire başta, sonda ya da yan yana olamaz.");
+    },
+  },
   { name: "Ayarlar", profile: "yk", path: "/settings", ready: (page) => page.getByRole("heading", { name: "Ayarlar" }) },
   { name: "Kişi listesi", profile: "dk", path: "/people", ready: (page) => page.getByRole("region", { name: "Kişiler" }).getByRole("link").first() },
   {
@@ -46,6 +61,7 @@ for (const screen of SCREENS) {
     if (screen.profile) await signIn(screen.profile);
     await page.goto(screen.path);
     await expect(screen.ready(page)).toBeVisible();
+    if (screen.open) await expect(await screen.open(page)).toBeVisible();
     // Colours are judged once skylcn's entrance animations have settled.
     await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running"));
     const accessibility = await new AxeBuilder({ page })
