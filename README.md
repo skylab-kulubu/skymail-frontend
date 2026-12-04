@@ -193,7 +193,7 @@ flowchart LR
 | Çatı | Next.js 16.4 (App Router, `output: "standalone"`, `src/proxy.ts`), React 19.3 |
 | Dil | TypeScript 5.9 |
 | Kimlik | Auth.js (`next-auth` 5.0.0-beta.32), Keycloak sağlayıcısı, JWT oturumu şifreli çerezde |
-| Arayüz | `@skylab-kulubu/skylcn-ui` 0.3.0-onizleme.1 (skylcn-ui'nin tek yayımlanmış sürümü, GitHub sürüm paketi; ADR-0055/0064), Tailwind CSS 4.3, lucide-react |
+| Arayüz | `@skylab-kulubu/skylcn-ui` ^0.3.0 (npm; ADR-0055/0064), Tailwind CSS 4.3, lucide-react |
 | Paket yöneticisi | Yarn 4.14.1 (depoda, `.yarn/releases`; `nodeLinker: node-modules`) |
 | Çalışma ortamı | Node.js 22 (`node:22-alpine`) |
 | Test | `node:test` + `tsx` (birim), Playwright 1.63 (uçtan uca, Chromium) |
