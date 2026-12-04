@@ -1,9 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { BACKEND_TIMEOUT_MS } from '@/lib/api/backend';
+import { dataRoute, JSON_BODY_KINDS, LARGE_BODY_KINDS, MAX_DRAFT_REQUEST_BYTES, type DataRoute } from '@/lib/api/data-routes';
 import { fileRequest, MAIL_FILE_PREFIX, messageFrom, type BackendMessageDetail } from '@/lib/api/mail';
 import { sessionToken } from '@/lib/auth/server-token';
+import { composeDefaultsFrom, draftWire } from '@/lib/drafts';
 import { backendUrl } from '@/lib/runtime-config';
-import { MAX_SEND_REQUEST_BYTES, retryAfterSeconds, SEND_PATH, SEND_RECORD_PATH, sendProblemFrom, sendRecordFrom, validIdempotencyKey } from '@/lib/send';
+import { MAX_SEND_REQUEST_BYTES, retryAfterSeconds, sendProblemFrom, sendRecordFrom, validIdempotencyKey } from '@/lib/send';
 
 /**
  * The backend's files and message bodies, for the browser (SkyMail is a BFF:
@@ -16,14 +18,18 @@ import { MAX_SEND_REQUEST_BYTES, retryAfterSeconds, SEND_PATH, SEND_RECORD_PATH,
  *   them (SPEC §6.6: allow-listed type, nosniff, inline only for images);
  * - a remote image through the backend's proxy (ticket 23's 03.12 decision).
  *
- * - a send's record (GET /v1/me/sends/{id}), polled after a send (ticket 24).
+ * And the writing window's calls (ticket 24; src/lib/api/data-routes.ts), under
+ * /v1/me and /v1/team: a send's record, a reply's defaults and a draft read
+ * (GET); a send, a reply or a forward, a draft's send (POST); a draft made,
+ * saved and deleted, its files put on and taken off (POST, PATCH, DELETE).
+ * Their answers come back as data the window reads: the record, the draft,
+ * or a refusal's code and params with Retry-After, never the backend's
+ * message.
  *
  * A GET changes nothing: the backend marks nothing read on one. A request
- * another site starts (Sec-Fetch-Site same-site or cross-site) is 403.
- *
- * One POST passes: a new message (POST /v1/me/messages, JSON or multipart,
- * with its Idempotency-Key), from this site's own pages only
- * (Sec-Fetch-Site: same-origin).
+ * another site starts (Sec-Fetch-Site same-site or cross-site) is 403; a
+ * change is taken from this site's own pages only (Sec-Fetch-Site:
+ * same-origin).
  */
 export const dynamic = 'force-dynamic';
 
@@ -41,34 +47,146 @@ const data = (status: number, body: unknown, headers: Record<string, string> = {
 
 /** How long a send may take here: the backend gives Graph up to 10 minutes; past this the window polls the record instead. */
 const SEND_TIMEOUT_MS = 5 * 60_000;
+/** A draft made or saved goes to Graph (a reply's quote, its files): longer than a read, shorter than a send. */
+const DRAFT_TIMEOUT_MS = 60_000;
 
-/** A send's record: what the window polls after a send, never the POST again. */
-async function sendRecord(path: string, accessToken: string): Promise<Response> {
+const NO_ANSWER = { code: '', status: 504, params: {} };
+const TOO_LARGE = { code: 'mail.too_large', status: 413, params: {} };
+
+function timeoutOf(route: DataRoute): number {
+  switch (route.kind) {
+    case 'send':
+    case 'draftSend':
+    case 'draftAttach':
+      return SEND_TIMEOUT_MS;
+    case 'sendRecord':
+    case 'composeDefaults':
+      return BACKEND_TIMEOUT_MS;
+    default:
+      return DRAFT_TIMEOUT_MS;
+  }
+}
+
+/** Whether a send's answer is missing: then it may have gone, and the same key again is safe. */
+const isSend = (route: DataRoute) => route.kind === 'send' || route.kind === 'draftSend';
+
+/** The answer of a call that went through, as the window reads it; null when it is not what the call answers. */
+function answerData(route: DataRoute, body: unknown): unknown {
+  switch (route.kind) {
+    case 'sendRecord':
+    case 'send':
+    case 'draftSend':
+      return sendRecordFrom(body);
+    case 'composeDefaults':
+      return composeDefaultsFrom(body);
+    default:
+      return draftWire(body);
+  }
+}
+
+/** A stream of `body` that fails once more than `limit` bytes have passed; `over()` says it did. */
+function capped(body: ReadableStream<Uint8Array>, limit: number) {
+  let seen = 0;
+  let over = false;
+  const stream = body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        seen += chunk.byteLength;
+        if (seen > limit) {
+          over = true;
+          controller.error(new Error('request body over the limit'));
+          return;
+        }
+        controller.enqueue(chunk);
+      },
+    }),
+  );
+  return { stream, over: () => over };
+}
+
+/**
+ * One of the writing window's calls, as the signed-in person. A body (a
+ * send's or a draft's) streams on as it came, cut at its limit; the proxy
+ * does not buffer the large ones (src/proxy.ts). No answer from a send is
+ * 504: it may have gone, and the same key again is safe (the backend never
+ * sends it twice).
+ */
+async function passData(route: DataRoute, request: NextRequest): Promise<Response> {
+  const method = request.method;
+  const hasBody = LARGE_BODY_KINDS.has(route.kind) || JSON_BODY_KINDS.has(route.kind);
+  const type = (request.headers.get('content-type') ?? '').toLowerCase();
+  const limit = JSON_BODY_KINDS.has(route.kind) ? MAX_DRAFT_REQUEST_BYTES : MAX_SEND_REQUEST_BYTES;
+  const length = Number(request.headers.get('content-length') ?? '0');
+  if (hasBody) {
+    const json = type.startsWith('application/json');
+    const multipart = type.startsWith('multipart/form-data');
+    const typeOk = route.kind === 'send' ? json || multipart : route.kind === 'draftAttach' ? multipart : json;
+    if (!typeOk) return empty(415);
+    if (!Number.isFinite(length) || length >= limit) return data(413, TOO_LARGE);
+  }
+  const token = await sessionToken();
+  if (!token?.accessToken || token.error) return empty(401);
+  if (hasBody && !request.body) return empty(400);
+
+  const headers: Record<string, string> = { Authorization: `Bearer ${token.accessToken}`, Accept: 'application/json' };
+  const key = request.headers.get('idempotency-key')?.trim() ?? '';
+  // An unusable key is left out: the backend answers mail.idempotency_key_required.
+  if (isSend(route) && validIdempotencyKey(key)) headers['Idempotency-Key'] = key;
+  const body = hasBody && request.body ? capped(request.body, limit) : null;
+  if (body) {
+    headers['Content-Type'] = request.headers.get('content-type') ?? '';
+    if (length > 0) headers['Content-Length'] = String(length);
+  }
+
   let response: Response;
   try {
-    response = await fetch(`${backendUrl()}${path}`, {
-      headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+    response = await fetch(`${backendUrl()}${route.path}`, {
+      method,
+      headers,
+      body: body?.stream,
+      // Node's fetch streams a request body only half-duplex.
+      ...(body ? { duplex: 'half' } : {}),
       cache: 'no-store',
       redirect: 'error',
-      signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
-    });
+      signal: AbortSignal.timeout(timeoutOf(route)),
+    } as RequestInit & { duplex?: 'half' });
   } catch {
-    return empty(502);
+    // Cut by the limit here: the backend never saw the whole request, so nothing changed.
+    if (body?.over()) return data(413, TOO_LARGE);
+    return data(isSend(route) ? 504 : 502, { ...NO_ANSWER, status: isSend(route) ? 504 : 502 });
   }
-  if (!response.ok) return empty(response.status === 401 || response.status === 403 || response.status === 404 ? response.status : 502);
-  const record = sendRecordFrom(await response.json().catch(() => null));
-  return record ? data(200, record) : empty(502);
+  if (response.status === 401) return empty(401);
+  const out: Record<string, string> = {};
+  const wait = retryAfterSeconds(response.headers.get('retry-after'));
+  if (wait !== null) out['Retry-After'] = String(wait);
+  if (response.headers.get('idempotent-replayed') === 'true') out['Idempotent-Replayed'] = 'true';
+  if (response.status === 204) return empty(204);
+  const answer = await response.json().catch(() => null);
+  if (response.ok) {
+    const shown = answerData(route, answer);
+    if (shown) return data(response.status, shown, out);
+    return isSend(route) ? data(504, NO_ANSWER) : data(502, { ...NO_ANSWER, status: 502 });
+  }
+  const problem = sendProblemFrom(response.status, answer);
+  // 5xx without a problem body is the backend not answering for the send: it may have gone.
+  const status = isSend(route) && response.status >= 500 && !problem.code ? 504 : response.status;
+  return data(status, { ...problem, status }, out);
+}
+
+/** The data route for this request, or null when it asks for something else. */
+function dataRouteOf(request: NextRequest): DataRoute | null {
+  const url = new URL(request.url);
+  if (!url.pathname.startsWith(`${MAIL_FILE_PREFIX}/`)) return null;
+  return dataRoute(request.method, url.pathname.slice(MAIL_FILE_PREFIX.length), url.search);
 }
 
 export async function GET(request: NextRequest): Promise<Response> {
   const url = new URL(request.url);
-  const sendPath = url.pathname.slice(MAIL_FILE_PREFIX.length);
-  if (url.pathname.startsWith(`${MAIL_FILE_PREFIX}/`) && SEND_RECORD_PATH.test(sendPath) && (url.search === '' || url.search === '?')) {
+  const route = dataRouteOf(request);
+  if (route) {
     const site = request.headers.get('sec-fetch-site');
     if (site && site !== 'same-origin' && site !== 'none') return empty(403);
-    const token = await sessionToken();
-    if (!token?.accessToken || token.error) return empty(401);
-    return sendRecord(sendPath, token.accessToken);
+    return passData(route, request);
   }
   const asked = fileRequest(url.pathname, url.search);
   if (!asked) return empty(404);
@@ -114,92 +232,19 @@ export async function GET(request: NextRequest): Promise<Response> {
   return new NextResponse(response.body, { status: 200, headers });
 }
 
-/** A stream of `body` that fails once more than `limit` bytes have passed; `over()` says it did. */
-function capped(body: ReadableStream<Uint8Array>, limit: number) {
-  let seen = 0;
-  let over = false;
-  const stream = body.pipeThrough(
-    new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, controller) {
-        seen += chunk.byteLength;
-        if (seen > limit) {
-          over = true;
-          controller.error(new Error('send body over the limit'));
-          return;
-        }
-        controller.enqueue(chunk);
-      },
-    }),
-  );
-  return { stream, over: () => over };
-}
-
-const TOO_LARGE = { code: 'mail.too_large', status: 413, params: {} };
-
 /**
- * A new message (ticket 24): the body streams to POST /v1/me/messages as it
- * came (JSON, or multipart with the files), cut at 32 MB, with the window's
- * Idempotency-Key. The proxy does not run here (src/proxy.ts): it would
- * buffer the body and cut it at 10 MB; the session is checked here. The
- * answer comes back as data: the send's record (202), or the refusal's code
- * and the params the window reads, with Retry-After (never the backend's
- * message). No answer from the backend is 504: the message may have gone,
- * and the same key again is safe (the backend never sends it twice).
+ * A change (a send, a draft made, saved or deleted, a file put on or taken
+ * off): one of the shapes of src/lib/api/data-routes.ts, from this site's own
+ * pages only. A form on another site, or a page without the header, never
+ * changes anything as the signed-in person.
  */
-export async function POST(request: NextRequest): Promise<Response> {
-  const url = new URL(request.url);
-  // Every other path here is read only.
-  if (url.pathname !== `${MAIL_FILE_PREFIX}${SEND_PATH}` || (url.search !== '' && url.search !== '?')) return empty(405);
-  // A form on another site, or a page without the header, never sends as the signed-in person.
+async function change(request: NextRequest): Promise<Response> {
+  const route = dataRouteOf(request);
+  if (!route) return empty(405);
   if (request.headers.get('sec-fetch-site') !== 'same-origin') return empty(403);
-  const type = (request.headers.get('content-type') ?? '').toLowerCase();
-  if (!type.startsWith('application/json') && !type.startsWith('multipart/form-data')) return empty(415);
-  const length = Number(request.headers.get('content-length') ?? '0');
-  if (!Number.isFinite(length) || length >= MAX_SEND_REQUEST_BYTES) return data(413, TOO_LARGE);
-  const token = await sessionToken();
-  if (!token?.accessToken || token.error) return empty(401);
-  if (!request.body) return empty(400);
-
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${token.accessToken}`,
-    Accept: 'application/json',
-    'Content-Type': request.headers.get('content-type') ?? '',
-  };
-  if (length > 0) headers['Content-Length'] = String(length);
-  const key = request.headers.get('idempotency-key')?.trim() ?? '';
-  // An unusable key is left out: the backend answers mail.idempotency_key_required.
-  if (validIdempotencyKey(key)) headers['Idempotency-Key'] = key;
-
-  const body = capped(request.body, MAX_SEND_REQUEST_BYTES);
-  let response: Response;
-  try {
-    response = await fetch(`${backendUrl()}${SEND_PATH}`, {
-      method: 'POST',
-      headers,
-      body: body.stream,
-      // Node's fetch streams a request body only half-duplex.
-      duplex: 'half',
-      cache: 'no-store',
-      redirect: 'error',
-      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
-    } as RequestInit & { duplex: 'half' });
-  } catch {
-    // Cut by the limit here: the backend never saw a whole message, so nothing went.
-    if (body.over()) return data(413, TOO_LARGE);
-    return data(504, { code: '', status: 504, params: {} });
-  }
-  if (response.status === 401) return empty(401);
-  const answer = await response.json().catch(() => null);
-  const out: Record<string, string> = {};
-  const wait = retryAfterSeconds(response.headers.get('retry-after'));
-  if (wait !== null) out['Retry-After'] = String(wait);
-  if (response.headers.get('idempotent-replayed') === 'true') out['Idempotent-Replayed'] = 'true';
-  if (response.status === 202) {
-    const record = sendRecordFrom(answer);
-    return record ? data(202, record, out) : data(504, { code: '', status: 504, params: {} });
-  }
-  const problem = sendProblemFrom(response.status, answer);
-  // 5xx without a problem body is the backend not answering for the send: it may have gone.
-  const status = response.status >= 500 && !problem.code ? 504 : response.status;
-  return data(status, problem, out);
+  return passData(route, request);
 }
+
+export const POST = change;
+export const PATCH = change;
+export const DELETE = change;

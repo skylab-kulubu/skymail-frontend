@@ -32,6 +32,24 @@ const frameOf = (page: Page, subject: string) => page.frameLocator(`iframe[title
 /** Every write control a mail page could draw. */
 const WRITE_CONTROL = /^(Arşivle|Çöpe at|Yıldızla|Yıldızı kaldır|Okundu yap|Okunmadı yap|Tümünü seç|Çöpü boşalt|Çöpten çıkar|Gelen kutusuna taşı|Yanıtla|İlet)$|^(Seç|Yıldız): /;
 
+/** A command of the open conversation, from the bar or, where the bar has no room for it, its "⋯" menu. */
+async function command(page: Page, name: string) {
+  const bar = page.getByRole("toolbar", { name: "İleti işlemleri" });
+  await expect(bar).toBeVisible();
+  const more = bar.getByRole("button", { name: "Diğer eylemler" });
+  if (await more.isVisible()) {
+    await more.click();
+    const item = page.getByRole("menuitem", { name });
+    const folded = await item.waitFor({ timeout: 3000 }).then(
+      () => true,
+      () => false,
+    );
+    if (folded) return item.click();
+    await page.keyboard.press("Escape");
+  }
+  await bar.getByRole("button", { name, exact: true }).click();
+}
+
 async function expectNoWriteControl(page: Page) {
   await expect(page.getByRole("button", { name: WRITE_CONTROL })).toHaveCount(0);
   await expect(page.getByRole("checkbox")).toHaveCount(0);
@@ -52,8 +70,8 @@ test("the person reads their own mail: the conversation, its attachments and its
   await expect(page).toHaveURL(/\/inbox\?thread=101$/);
   await expect(page.getByRole("heading", { name: SPONSOR, level: 2 })).toBeVisible();
   await expect(page.getByText("Salt okur")).toHaveCount(0);
-  // Yanıtla, Tümünü yanıtla and İlet wait for skymail-backend (ticket 16).
-  await expect(page.getByRole("button", { name: /^(Yanıtla|Tümünü yanıtla|İlet)$/ })).toHaveCount(0);
+  // Yanıtla, Tümünü yanıtla and İlet open the writing window beside the list (compose.spec.ts).
+  await expect(page.getByRole("button", { name: /^(Yanıtla|Tümünü yanıtla|İlet)$/ })).toHaveCount(3);
   // Opening one's own conversation marks it read, with a POST.
   await expect.poll(async () => (await backendLog(page)).changes.filter((c) => c.sub === PROFILES.yk.sub && c.action === "read").length).toBe(1);
 
@@ -155,7 +173,7 @@ test("the person files, stars and empties the trash; every change is a POST of t
 
   await page.goto("/inbox");
   await row(page, "Atölye salonu").click();
-  await page.getByRole("button", { name: "Çöpe at" }).click();
+  await command(page, "Çöpe at");
   await expect(page).toHaveURL(/\/inbox$/);
   await expect(list(page).getByRole("listitem")).toHaveCount(1);
 

@@ -1,0 +1,82 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
+import { E2E_BACKEND_URL } from "./fixtures/env";
+import { PROFILES } from "./fixtures/session";
+
+/**
+ * Yanıtla, Tümünü yanıtla and İlet (ticket 24) beside the open conversation,
+ * against the fake backend (fixtures/fake-send.mjs): a reply's draft is made
+ * at once, with its defaults and the quote, and the reply is sent from it.
+ */
+
+type Log = {
+  sends: { sub: string; way: string; draft?: number; subject: string; to: { address: string }[]; body: { content: string } }[];
+  drafts: { sub: string; action: string; id: number; request?: { answers?: { message_id: number; mode: string } } }[];
+};
+
+async function backendLog(page: Page): Promise<Log> {
+  return (await (await page.request.get(`${E2E_BACKEND_URL}/__log`)).json()) as Log;
+}
+
+const SPONSOR = "Sponsorluk görüşmesi için takvim";
+const pane = (page: Page) => page.getByRole("main");
+
+/** The answer drafts `sub` made of message 1002 in `mode`. */
+async function answerDrafts(page: Page, sub: string, mode: string) {
+  return (await backendLog(page)).drafts.filter((c) => c.sub === sub && c.action === "create" && c.request?.answers?.message_id === 1002 && c.request.answers.mode === mode);
+}
+
+test("Yanıtla opens beside the conversation with the quote, and the reply goes from its draft", async ({ page, signIn }) => {
+  await signIn("member");
+  await page.goto("/inbox?thread=101");
+  await expect(pane(page).getByRole("heading", { name: SPONSOR, level: 2 })).toBeVisible();
+  await pane(page).getByRole("button", { name: "Yanıtla", exact: true }).click();
+
+  await expect(pane(page).getByRole("heading", { name: "Yanıtla", level: 2 })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Konu" })).toHaveValue(`RE: ${SPONSOR}`);
+  await expect(page.getByRole("combobox", { name: "Kime" }).locator("xpath=..")).toContainText("Ece Ak");
+  const body = page.getByRole("textbox", { name: "İleti metni" });
+  await expect(body).toContainText("Kimden:");
+  expect(await answerDrafts(page, PROFILES.member.sub, "reply")).toHaveLength(1);
+
+  await body.click();
+  await page.keyboard.press(process.platform === "darwin" ? "Meta+ArrowUp" : "Control+Home");
+  await page.keyboard.type("Salı olur.");
+  await page.getByRole("button", { name: "Gönder", exact: true }).click();
+  await expect(pane(page).getByRole("status").filter({ hasText: /^Gönderildi\.$/ })).toBeVisible();
+
+  const [sent] = (await backendLog(page)).sends.filter((s) => s.sub === PROFILES.member.sub && s.subject === `RE: ${SPONSOR}`);
+  expect(sent).toMatchObject({ way: "draft", to: [{ address: "ece.ak@ornek-sirket.com" }] });
+  expect(sent.body.content).toContain("Salı olur.");
+  expect(sent.body.content).toContain("Kimden:");
+
+  await pane(page).getByRole("button", { name: "Kapat" }).click();
+  await expect(pane(page).getByRole("heading", { name: SPONSOR, level: 2 })).toBeVisible();
+});
+
+test("İlet carries the original's files; a reply closed before a word is written leaves no draft", async ({ page, signIn }) => {
+  await signIn("yk");
+  await page.goto("/inbox?thread=101");
+  await pane(page).getByRole("button", { name: "İlet", exact: true }).click();
+  await expect(pane(page).getByRole("heading", { name: "İlet", level: 2 })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Konu" })).toHaveValue(`FW: ${SPONSOR}`);
+  await expect(page.getByRole("list", { name: "Ekler" }).filter({ hasText: "sponsorluk-sunumu.pdf" }).last()).toBeVisible();
+
+  const [forward] = await answerDrafts(page, PROFILES.yk.sub, "forward");
+  await page.getByRole("button", { name: "Kapat" }).click();
+  await expect(pane(page).getByRole("heading", { name: SPONSOR, level: 2 })).toBeVisible();
+  await expect.poll(async () => (await backendLog(page)).drafts.filter((c) => c.id === forward.id && c.action === "delete")).toHaveLength(1);
+
+  // r opens a reply, as in Gmail and Outlook.
+  await page.keyboard.press("r");
+  await expect(pane(page).getByRole("heading", { name: "Yanıtla", level: 2 })).toBeVisible();
+});
+
+test("DK reads a person's conversation with no Yanıtla, Tümünü yanıtla or İlet", async ({ page, signIn }) => {
+  await signIn("dk");
+  await page.goto(`/people/${PROFILES.yk.sub}/inbox?thread=101`);
+  await expect(pane(page).getByRole("heading", { name: SPONSOR, level: 2 })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(Yanıtla|Tümünü yanıtla|İlet)$/ })).toHaveCount(0);
+  await page.keyboard.press("r");
+  await expect(page.getByRole("textbox", { name: "İleti metni" })).toHaveCount(0);
+});

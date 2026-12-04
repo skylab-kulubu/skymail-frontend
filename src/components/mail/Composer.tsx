@@ -37,6 +37,7 @@ export type ComposerProps = Readonly<{
    * Where the draft starts. `bodyHtml` is untrusted HTML (a quoted message, a
    * draft read back): the window keeps only text, lines, emphasis, links,
    * quotes and lists of it (sanitizeEditorHtml) before it reaches the page.
+   * Without it the text starts empty with the sender's signature under it.
    */
   initial: Partial<Omit<ComposerDraft, 'bodyHtml'>> & { from: string; bodyHtml?: string };
   /** Signatures by sender address (SPEC §7.2); the body's signature follows Kimden. */
@@ -46,6 +47,8 @@ export type ComposerProps = Readonly<{
   /** Every change; the page saves the draft every few seconds (SPEC §7.3). */
   onChange?: (draft: ComposerDraft) => void;
   saveState?: SaveState;
+  /** Why the last save failed, beside the title until the next one. */
+  saveError?: ReactNode;
   attachments?: readonly ComposerAttachment[];
   onAddFiles?: (files: File[]) => void;
   onRemoveAttachment?: (id: string) => void;
@@ -93,6 +96,7 @@ export function Composer({
   known = [],
   onChange,
   saveState = 'idle',
+  saveError,
   attachments = [],
   onAddFiles,
   onRemoveAttachment,
@@ -138,10 +142,10 @@ export function Composer({
   };
 
   // The text is the editor's own once it is on screen: set once, then read back on every input.
+  // A text the window starts with (a draft, a reply with its quote) has its signature in it already.
   useEffect(() => {
     if (!editor.current) return;
-    const body = initial.bodyHtml ? sanitizeEditorHtml(initial.bodyHtml) : '<div><br></div>';
-    editor.current.innerHTML = `${body}${signatureBlock(signatures[firstFrom.current])}`;
+    editor.current.innerHTML = initial.bodyHtml !== undefined ? sanitizeEditorHtml(initial.bodyHtml) || '<div><br></div>' : `<div><br></div>${signatureBlock(signatures[firstFrom.current])}`;
     // Only the first render's body and signature belong here; later changes are the editor's.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -172,7 +176,13 @@ export function Composer({
     event.preventDefault();
     setDropping(false);
     const dropped = Array.from(event.dataTransfer.files);
-    if (dropped.length > 0) onAddFiles?.(dropped);
+    if (dropped.length > 0) addFiles(dropped);
+  };
+
+  // A file is a change too: the page hears what the window says first, so a draft made for the file carries it.
+  const addFiles = (picked: File[]) => {
+    changed({});
+    onAddFiles?.(picked);
   };
 
   const attachmentBytes = attachments.reduce((sum, attachment) => sum + attachment.size, 0);
@@ -287,7 +297,7 @@ export function Composer({
         <h2 id={`${id}-title`} className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground-strong">
           {title}
         </h2>
-        <SaveStatus state={saveState} />
+        <SaveStatus state={saveState} error={saveError} />
         {onClose ? <IconButton icon={X} label="Kapat" variant="ghost" size="icon-sm" onClick={onClose} /> : null}
       </header>
 
@@ -419,7 +429,7 @@ export function Composer({
                 onChange={(event) => {
                   const picked = Array.from(event.target.files ?? []);
                   event.target.value = '';
-                  if (picked.length > 0) onAddFiles(picked);
+                  if (picked.length > 0) addFiles(picked);
                 }}
               />
             </>
@@ -436,6 +446,7 @@ export function Composer({
                 destructive
                 actionLabel="Taslağı sil"
                 onAction={onDiscard}
+                failureMessage={(error) => (error instanceof Error ? error.message : 'Taslak silinemedi.')}
               />
             </>
           ) : null}

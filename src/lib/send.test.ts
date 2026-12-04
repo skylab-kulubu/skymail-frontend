@@ -5,7 +5,6 @@ import {
   fromOptions,
   keepsKey,
   retryAfterSeconds,
-  SEND_RECORD_PATH,
   sendMessageOf,
   sendOutcome,
   sendProblemFrom,
@@ -33,6 +32,16 @@ describe('whom the person sends as', () => {
       fromOptions(yk, { teamSend: true }).map((option) => option.address),
       [own.address, 'info@yildizskylab.com'],
     );
+  });
+
+  it('in a box: "Benim postalarım" from their own address alone; "info@ / Sahipsiz" info@ first', () => {
+    const yk = accessOf({ roles: [ROLE.manage], address: own });
+    assert.deepEqual(fromOptions(yk, { teamSend: true }, 'personal'), [{ address: own.address }]);
+    assert.deepEqual(
+      fromOptions(yk, { teamSend: true }, 'team').map((option) => option.address),
+      ['info@yildizskylab.com', own.address],
+    );
+    assert.deepEqual(fromOptions(accessOf({ roles: [ROLE.read], address: own }), { teamSend: true }, 'team'), [{ address: own.address }]);
   });
 
   it('nobody sends from an address that is not active, and YK without one has nothing until info@ sending', () => {
@@ -98,9 +107,6 @@ describe('how a send ended', () => {
     });
     assert.equal(sendRecordFrom({ id: 'x', state: 'sent' }), null);
     assert.equal(sendRecordFrom({ id: ID, state: 'gone' }), null);
-    assert.equal(SEND_RECORD_PATH.test(`/v1/me/sends/${ID}`), true);
-    assert.equal(SEND_RECORD_PATH.test('/v1/me/sends'), false);
-    assert.equal(SEND_RECORD_PATH.test(`/v1/people/${ID}/sends/${ID}`), false);
   });
 
   it('accepted, still in progress, retry later, no answer, refused', () => {
@@ -141,6 +147,23 @@ describe('what the window says', () => {
   it('the limits, with the wait', () => {
     assert.equal(text(429, { code: 'mail.rate_limited', params: { limit: 'messages_per_minute', max: 10, retry_after: 42 } }), 'Dakikada en çok 10 ileti gönderebilirsin. 42 sn sonra yeniden dene.');
     assert.equal(text(429, { code: 'mail.rate_limited', params: { limit: 'recipients_per_day', max: 300 } }, [], 7200), '24 saatte en çok 300 alıcıya gönderebilirsin. 2 sa sonra yeniden dene.');
+    assert.equal(text(429, { code: 'mail.rate_limited', params: { limit: 'bytes_per_5_minutes', max: 50 } }, [], 90), '5 dakikada en çok 50 MB gönderebilirsin. 2 dk sonra yeniden dene.');
+    assert.equal(text(429, { code: 'mail.rate_limited', params: { limit: 'concurrent_sends' } }, [], 5), 'Önceki iletin hâlâ gönderiliyor; o gidince yenisini gönder.');
+  });
+
+  it("the club box's limit (ticket 40): a refusal, said with the wait; the next try is a new message", () => {
+    const body = { code: 'mail.mailbox_rate_limited', params: { limit: 'external_recipients_per_day', max: 800 } };
+    assert.equal(text(429, body, [], 3600), 'Kulüp kutusunun gönderim sınırı doldu (günde 800 dış alıcı). 1 sa sonra yeniden dene.');
+    assert.equal(text(429, { ...body, params: { limit: 'messages_per_minute', max: 25 } }, [], 30), 'Kulüp kutusunun gönderim sınırı doldu (dakikada 25 ileti). 30 sn sonra yeniden dene.');
+    const outcome = sendOutcome(429, body, '3600');
+    assert.equal(outcome.kind, 'refused');
+    assert.equal(keepsKey(outcome.kind, true), false);
+  });
+
+  it("a reply's and a draft's refusals", () => {
+    assert.equal(text(409, { code: 'mail.original_gone' }), 'Yanıtlanan ileti artık kutuda değil.');
+    assert.equal(text(409, { code: 'mail.draft_changed', params: { revision: 4 } }), 'Taslak başka bir pencerede değişti.');
+    assert.equal(sendProblemFrom(409, { code: 'mail.draft_changed', params: { revision: 4 } }).params.revision, 4);
   });
 
   it("Exchange refusing the address, a blocked file by name, the session's end", () => {

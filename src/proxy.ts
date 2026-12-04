@@ -69,9 +69,14 @@ export async function proxy(request: NextRequest, event: NextFetchEvent): Promis
 
 export const config = {
   // Auth.js's own routes, the container health check (/api/health, no
-  // session) and the static assets pass unchecked. So does a send
-  // (POST /api/mail/v1/me/messages): the proxy would buffer its body (up to
-  // 25 MB of attachments) and cut it past 10 MB; the route checks the session
-  // itself and streams the body on (src/app/api/mail).
-  matcher: ["/((?!api/auth|api/health$|api/mail/v1/me/messages$|_next/static|_next/image|favicon.ico).*)"],
+  // session) and the static assets pass unchecked. So do the requests whose
+  // body may carry files (src/lib/api/data-routes.ts LARGE_BODY_KINDS): a
+  // send, a reply or a forward (…/messages, …/messages/{id}/reply|reply-all|forward)
+  // and files put on a draft (…/drafts/{id}/attachments), under /v1/me and
+  // /v1/team. The proxy would buffer their body (up to 25 MB of attachments)
+  // and cut it past 10 MB; the route checks the session itself and streams
+  // the body on (src/app/api/mail).
+  matcher: [
+    "/((?!api/auth|api/health$|api/mail/v1/(?:me|team)/messages(?:/[0-9]+/(?:reply|reply-all|forward))?$|api/mail/v1/(?:me|team)/drafts/[0-9]+/attachments$|_next/static|_next/image|favicon.ico).*)",
+  ],
 };

@@ -1,18 +1,16 @@
 /**
- * Sending a new message (ticket 24; skymail-backend ticket 15, docs/swagger.yaml
- * there): POST /v1/me/messages with an Idempotency-Key, then the send's record
- * polled with GET /v1/me/sends/{id}, never the POST again. Pure, for the tests:
- * the writing window (ComposeScreen) and the site's route (src/app/api/mail)
- * use it.
+ * Sending (ticket 24; skymail-backend tickets 15, 16, 17, 40, docs/swagger.yaml
+ * there): a new message (POST …/messages), a reply or a forward (POST
+ * …/messages/{id}/reply|reply-all|forward) or a draft (POST …/drafts/{id}/send),
+ * each with an Idempotency-Key, then the send's record polled with GET
+ * …/sends/{id}, never the POST again. Pure, for the tests: the writing window
+ * (ComposeWindow) and the site's route (src/app/api/mail) use it.
  */
 import { TEAM_ADDRESS } from '@/components/mail/addresses';
 import type { ComposerDraft } from '@/components/mail/compose';
-import type { MailAddress } from '@/components/mail/types';
+import type { MailAddress, MailBox } from '@/components/mail/types';
 import { can, type Access } from '@/lib/access';
 import type { Features } from '@/lib/features';
-
-/** The backend's call that sends a new message. */
-export const SEND_PATH = '/v1/me/messages';
 
 /** The most a send request carries: 25 MB of attachments and body, with room for the multipart framing (the backend's MaxSendRequest). */
 export const MAX_SEND_REQUEST_BYTES = 32 * 1024 * 1024;
@@ -33,9 +31,6 @@ export type SendProblem = Readonly<{ status: number; code: string; params: Reado
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/** GET /v1/me/sends/{id}: one of the caller's sends. */
-export const SEND_RECORD_PATH = /^\/v1\/me\/sends\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
 /** A send's record out of the backend's answer; null when it is not one. */
 export function sendRecordFrom(value: unknown): SendRecord | null {
   if (!value || typeof value !== 'object') return null;
@@ -52,7 +47,7 @@ export function sendRecordFrom(value: unknown): SendRecord | null {
 }
 
 /** The params a refusal may carry that the window reads. */
-const PARAMS = ['send_id', 'attempts', 'retryable', 'limit', 'max', 'retry_after', 'index', 'limit_bytes'] as const;
+const PARAMS = ['send_id', 'attempts', 'retryable', 'limit', 'max', 'retry_after', 'index', 'limit_bytes', 'revision', 'attachment_id'] as const;
 
 /**
  * A refusal out of the backend's problem body: its code and the params the
@@ -93,16 +88,20 @@ export function waitText(seconds: number): string {
 }
 
 /**
- * Whom the person may send as (SPEC §7.1): their own active address; info@
- * as well for YK (teamWrite), once info@ sending is there (ticket 18). DK
- * with an address of their own (skymail:read) writes from that address
- * alone: reading the team box gives no right to write as it.
+ * Whom the person may send as (SPEC §7.1). In "Benim postalarım" (`box`
+ * personal) their own active address alone. In "info@ / Sahipsiz" (team,
+ * ticket 25) info@ first, it being the default there, and their own address
+ * as well. Without a box (/compose, a message of no box) their own address,
+ * and info@ too for YK once sending as it is there (ticket 18,
+ * FEATURES.teamSend). DK with an address of their own (skymail:read) writes
+ * from that address alone: reading the team box gives no right to write as it.
  */
-export function fromOptions(access: Access, features: Pick<Features, 'teamSend'>): MailAddress[] {
-  const options: MailAddress[] = [];
-  if (can(access, 'ownMail') && access.address) options.push({ address: access.address.address });
-  if (features.teamSend && can(access, 'teamWrite')) options.push({ name: 'SKY LAB', address: TEAM_ADDRESS });
-  return options;
+export function fromOptions(access: Access, features: Pick<Features, 'teamSend'>, box?: MailBox): MailAddress[] {
+  const own: MailAddress[] = can(access, 'ownMail') && access.address ? [{ address: access.address.address }] : [];
+  const team: MailAddress[] = features.teamSend && can(access, 'teamWrite') ? [{ name: 'SKY LAB', address: TEAM_ADDRESS }] : [];
+  if (box === 'personal') return own;
+  if (box === 'team') return [...team, ...own];
+  return [...own, ...team];
 }
 
 /** The message as POST /v1/me/messages takes it (handlers.SendRequest). */
@@ -185,6 +184,11 @@ const CODE_TEXT: Readonly<Record<string, string>> = {
   'mail.bad_attachment': 'Ekin adı okunamadı ya da çok uzun.',
   'mail.from_not_allowed': 'Yalnız kendi kulüp adresinden gönderebilirsin.',
   'mail.no_active_address': 'Kulüp adresin etkin değil; ileti gitmedi.',
+  'mail.not_found': 'Yanıtlanan ileti bulunamadı.',
+  'mail.original_gone': 'Yanıtlanan ileti artık kutuda değil.',
+  'mail.draft_not_found': 'Taslak artık yok; gönderilmiş ya da silinmiş olabilir.',
+  'mail.draft_changed': 'Taslak başka bir pencerede değişti.',
+  'mail.draft_busy': 'Taslak şu an kaydediliyor.',
   'mail.graph_busy': 'Posta sunucusu şu an yoğun.',
   'mail.send_failed': 'İleti gönderilemedi.',
   'server.service_unavailable': 'Gönderim şu an çalışmıyor.',
@@ -202,7 +206,24 @@ export function sendProblemText(problem: SendProblem, files: readonly { name: st
       const max = typeof problem.params.max === 'number' ? problem.params.max : undefined;
       if (problem.params.limit === 'messages_per_minute') return `Dakikada en çok ${max ?? 10} ileti gönderebilirsin.${later}`;
       if (problem.params.limit === 'recipients_per_day') return `24 saatte en çok ${max ?? 300} alıcıya gönderebilirsin.${later}`;
+      if (problem.params.limit === 'bytes_per_5_minutes') return `5 dakikada en çok ${max ?? 50} MB gönderebilirsin.${later}`;
+      if (problem.params.limit === 'concurrent_sends') return 'Önceki iletin hâlâ gönderiliyor; o gidince yenisini gönder.';
       return `Gönderim sınırına ulaştın.${later}`;
+    }
+    case 'mail.mailbox_rate_limited': {
+      const max = typeof problem.params.max === 'number' ? problem.params.max : undefined;
+      const limit = problem.params.limit;
+      const which =
+        limit === 'messages_per_minute'
+          ? `dakikada ${max ?? 25} ileti`
+          : limit === 'bytes_per_5_minutes'
+            ? `5 dakikada ${max ?? 120} MB`
+            : limit === 'external_recipients_per_day'
+              ? `günde ${max ?? 800} dış alıcı`
+              : limit === 'recipients_per_day'
+                ? `günde ${max ?? 8000} alıcı`
+                : null;
+      return `Kulüp kutusunun gönderim sınırı doldu${which ? ` (${which})` : ''}.${later}`;
     }
     case 'mail.attachment_blocked': {
       const index = problem.params.index;

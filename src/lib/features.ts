@@ -1,17 +1,13 @@
 /**
- * What the writing window offers before skymail-backend has the calls for it
- * (ticket 24). Each switch turns on with the backend ticket named; until then
- * its controls are not drawn at all.
+ * What the screens offer before their part of skymail-backend or of this
+ * site is there. Each switch turns on with the ticket named; until then its
+ * controls are not drawn at all.
  */
 export const FEATURES = {
-  /** Yanıtla, Tümünü yanıtla, İlet: POST /v1/me/messages/{id}/reply|reply-all|forward (ticket 16). */
-  replies: false,
-  /** Taslak kaydı, Taslaklar'dan sürdürme, silme: /v1/me/drafts (ticket 17). */
-  drafts: false,
-  /** Kişi ve ekip imzası: /v1/me/signature, /v1/team/signature (ticket 17). */
-  signatures: false,
-  /** info@ adına gönderim (ticket 18). */
+  /** info@ adına gönderim from "Benim postalarım" and /compose (the team box's screens: ticket 25). */
   teamSend: false,
+  /** Ayarlar → bildirim tercihi: skymail-backend has no call for it yet (ticket 19). */
+  notificationSettings: false,
 } as const;
 
 export type Features = { readonly [K in keyof typeof FEATURES]: boolean };
