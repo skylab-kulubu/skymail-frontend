@@ -41,8 +41,9 @@ export function locationTitle(location: MailLocation | null, people: readonly Pe
   }
 }
 
-/** Whether the place on screen is one the person may only read: DK in the team box and in Kişiler. */
+/** Whether the place on screen is one the person may only read: DK in the team box, in Kişiler and in Adresler. */
 export function isReadOnlyPlace(location: MailLocation | null, access: Access): boolean {
   if (location?.page === 'people') return can(access, 'people');
+  if (location?.page === 'addresses') return can(access, 'addresses') && !can(access, 'addressWrite');
   return location?.page === 'view' && canRead(access, location.scope) && !canWrite(access, location.scope);
 }

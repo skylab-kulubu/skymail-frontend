@@ -10,6 +10,7 @@ import {
   messageFrom,
   siteFilePath,
   summaryFrom,
+  teamHintOf,
   type BackendMessage,
 } from './mail';
 
@@ -167,6 +168,20 @@ describe('the answers as the parts draw them', () => {
     const plain = messageFrom(message, { ...message, text: 'düz', body_unavailable: true });
     assert.equal(plain.text, 'düz');
     assert.equal(plain.bodyUnavailable, true);
+  });
+
+  it("reads the team box's hint and whom a message or a row was given to", () => {
+    const team = messageFrom({ ...message, hint: 'released_address', assigned_to: [{ address: 'ali@yildizskylab.com', assigned_at: 'x' }, { address: 'ali@yildizskylab.com' }] });
+    assert.equal(team.hint, 'released-address');
+    assert.deepEqual(team.assignedTo, ['ali@yildizskylab.com']);
+    assert.equal(messageFrom(message).hint, undefined);
+    assert.equal(messageFrom(message).assignedTo, undefined);
+    assert.equal(teamHintOf('info'), 'to-info');
+    assert.equal(teamHintOf('bcc'), 'bcc');
+    assert.equal(teamHintOf('toString'), undefined);
+    assert.equal(teamHintOf(null), undefined);
+    const row = summaryFrom({ id: 7, latest_message_id: 42, subject: '', preview: '', last_message_at: 'x', message_count: 1, unread_count: 0, starred: false, has_attachments: false, assigned_to: ['a@yildizskylab.com', 'b@yildizskylab.com'] });
+    assert.deepEqual(row.assignedTo, ['a@yildizskylab.com', 'b@yildizskylab.com']);
   });
 
   it('marks a message the person hid by emptying the trash (DK sees it)', () => {

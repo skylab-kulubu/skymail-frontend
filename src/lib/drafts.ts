@@ -6,8 +6,8 @@
  * revision it changes. Pure, for the tests: the window (ComposeWindow), the
  * pages and the site's route (src/app/api/mail) use it.
  */
-import { textAsHtml, type ComposerDraft, type ComposerRecipient } from '@/components/mail/compose';
-import type { MailAddress, MailBox, MessageSummary } from '@/components/mail/types';
+import { sanitizeEditorHtml, textAsHtml, type ComposerDraft, type ComposerRecipient } from '@/components/mail/compose';
+import type { MailAddress, MailBox, MailMessage, MessageSummary } from '@/components/mail/types';
 import { originalGoneText, type OriginalKind } from '@/lib/send';
 
 /** Where a box's calls start. */
@@ -150,6 +150,27 @@ export function draftSummary(draft: Draft): MessageSummary {
     starred: false,
     hasAttachments: draft.attachmentCount > 0,
     draft: true,
+  };
+}
+
+/**
+ * A draft as a message to read, for DK, who reads the team's drafts and
+ * writes none (SPEC §4): the body through the writing window's allow-list,
+ * then the sandboxed frame like any message.
+ */
+export function draftAsMessage(draft: Draft): MailMessage {
+  return {
+    id: draft.id,
+    from: { address: draft.from },
+    to: draft.to,
+    cc: draft.cc,
+    bcc: draft.bcc,
+    subject: draft.subject,
+    date: draft.updatedAt,
+    preview: '',
+    html: sanitizeEditorHtml(draft.bodyHtml ?? ''),
+    hasAttachments: draft.attachmentCount > 0,
+    attachments: (draft.attachments ?? []).map(({ id, name, size, contentType }) => ({ id, name, size, contentType })),
   };
 }
 

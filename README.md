@@ -164,7 +164,7 @@ SkyMail kulübün ortak posta ürünüdür (ADR-0100). Bir Member'a verilen Kul�
 
 SkyNotify (bildirim ve toplu posta) ayrı bir üründür. 24 Kasım 2026'ya kadar "SkyMail" SkyNotify'ın adıydı (ADR-0091): eski ADR'lerde SkyMail ya da `skymail-frontend` SkyNotify'ın konsolu demektir. Bu repodaki birçok dosya skynotify-frontend'den kopyalanmış ya da uyarlanmıştır; dosya başında kaynak commit yazar.
 
-Bu sürümde giriş, çıkış, sağlık ucu, posta kabuğu (menü, yetki, rotalar), "Benim postalarım" (liste, okuma, durumlar, arama; DK'nın salt okur görünümü) ve yazma (yeni posta, yanıt, ilet, taslak, imza) var. info@ / Sahipsiz (bilet 25) ve Adresler sıradaki biletlerle gelir; o sayfalar şimdilik "Bu görünüm henüz hazır değil." der.
+Bu sürümde giriş, çıkış, sağlık ucu, posta kabuğu (menü, yetki, rotalar), "Benim postalarım" (liste, okuma, durumlar, arama; DK'nın salt okur görünümü), yazma (yeni posta, yanıt, ilet, taslak, imza), info@ / Sahipsiz ve Adresler var.
 
 ## Platformdaki yeri
 
@@ -239,7 +239,7 @@ skymail-frontend/
 - **Tek yetki yeri:** `src/lib/access.ts` yetenek listesi; sayfalar yazma işleyicilerini yetkisiz kişiye hiç vermez.
 - **İzin listeli vekil:** `/api/mail/…` yalnız `data-routes.ts`'teki biçimleri ve dosya yollarını geçirir; gerisi reddedilir.
 - **Tek imaj:** ortama özgü her ayar istek anında ortamdan okunur; `deploymentId` derleme başına (`SKYMAIL_BUILD_ID`), start-first dağıtımda iki derlemenin parçaları karışmaz.
-- **Özellik anahtarları:** arka ucu ya da bileti gelmemiş düğmeler `src/lib/features.ts` ile hiç çizilmez (`teamSend`, `notificationSettings`).
+- **Özellik anahtarları:** arka ucu ya da bileti gelmemiş düğmeler `src/lib/features.ts` ile hiç çizilmez (şu an `notificationSettings`).
 
 ## Ana kavramlar
 
@@ -265,8 +265,8 @@ Kim neyi görür tek yerde: `src/lib/access.ts` (yetenek listesi). Bileşenler r
 |---|---|
 | Etkin Kulüp adresi olan (rolü olsun olmasın) | Benim postalarım; Yeni posta, Ayarlar |
 | `skymail:use`, adresi yok ya da henüz etkin değil | Benim postalarım: "Adresin henüz atanmadı." |
-| YK (`skymail:manage`) | info@ / Sahipsiz, Adresler, Ayarlar (`info@` imzası). Yeni posta yalnız kendi etkin adresi varsa; `info@` adına gönderim bilet 25 ile (`FEATURES.teamSend`) |
-| DK (`skymail:read`) | Kişiler (`GET /v1/people`: etkin adresi olan herkes, salt okur), info@ / Sahipsiz (salt okur); üstte "Salt okur" |
+| YK (`skymail:manage`) | info@ / Sahipsiz, Adresler, Yeni posta (Kimden: `info@` ya da kendi etkin adresi), Ayarlar (`info@` imzası) |
+| DK (`skymail:read`) | Kişiler (`GET /v1/people`: etkin adresi olan herkes, salt okur), info@ / Sahipsiz ve Adresler (salt okur); üstte "Salt okur" |
 | Ne rolü ne adresi olan | 403 sayfası |
 
 DK'ya hiçbir yazma düğmesi çizilmez (Yeni posta, Yanıtla, Tümünü yanıtla, İlet, Ata, Arşivle, Çöp, Yıldız, Okundu/Okunmadı, toplu seçim, taslak, imza, adres işlemleri): sayfalar `canWrite(access, kapsam)` yanlışsa bu düğmelerin işleyicilerini parçalara hiç vermez.
@@ -288,7 +288,7 @@ Bir görünüm (`/inbox`, `/people/:sub/inbox`…) konuşma listesi ve yanında 
 
 ### Yazma
 
-Yazma penceresi (`ComposeWindow`) `/compose`'ta tam sayfa, listenin yanında (okuma bölmesinin yerinde) yanıt, ilet ve Taslaklar'dan açılan taslak için açılır. Aynı pencere ve aynı çağrılar ekip kutusunda da çalışır (`box`: `personal` → `/v1/me`, `team` → `/v1/team`); ekip ekranlarını bilet 25 bağlar.
+Yazma penceresi (`ComposeWindow`) `/compose`'ta tam sayfa, listenin yanında (okuma bölmesinin yerinde) yanıt, ilet ve Taslaklar'dan açılan taslak için açılır. Aynı pencere ve aynı çağrılar ekip kutusunda da çalışır (`box`: `personal` → `/v1/me`, `team` → `/v1/team`). `/compose`'ta kutu Kimden'e göre seçilir: info@ ekip taslaklarına, kişinin adresi kendi taslaklarına; taslak yapılınca Kimden ve kutu değişmez.
 
 - Taslak (SPEC §7.3): yeni postada ilk değişiklikte yapılır, sonra değişen alanlar 5 sn'de bir `PATCH …/drafts/{id}` ile, gördüğü `revision` ile kaydedilir. Başka pencere kaydetmişse (409 `mail.draft_changed`) pencere söyler: "Son hâlini aç" ya da "Benimkini kaydet". Ekler seçildiği an taslağa yüklenir (ilerlemeyle). Gönder, kaydedilmemişi kaydedip `POST …/drafts/{id}/send?revision=` yapar.
 - Yanıtla, Tümünü yanıtla, İlet: pencere `GET …/messages/{id}/compose` varsayılanlarıyla açılır (Kimden, alıcılar, konu, iletinin ekleri); imza bu Kimden'e göre konur. Taslak ilk yazışta `answers` ile yapılır; hiç yazılmadan kapatılan pencere taslak bırakmaz. Alıntı editörde değil: altta katlanmış, salt okunur "Önceki ileti" (ileti okuma ucu, sandbox çerçeve); arka uç gönderimde ekler (taslağın `quote` ve `original_id` alanları). Kısayollar `r`, `a`, `f`.
@@ -297,6 +297,12 @@ Yazma penceresi (`ComposeWindow`) `/compose`'ta tam sayfa, listenin yanında (ok
 - Her gönderimde yeni `Idempotency-Key`; aynı anahtar yalnız aynı iletinin geçici hatası ya da yanıtsızlığından sonra. Sonuç `GET …/sends/{id}` ile yoklanır, POST tekrarlanmaz.
 - İmza (SPEC §7.2): Ayarlar'da kişinin imzası, YK'ya ayrıca info@ imzası (kalın, italik, altı çizili, bağlantı, satır; 10 000 karakter). Yazma penceresi Kimden'e göre metnin altına koyar. Bildirim tercihi arka uç ucu gelince (bilet 19) eklenir.
 - Tarayıcının yazma çağrıları `src/lib/api/data-routes.ts`'teki biçimlerle sınırlı; değişiklik yalnız `Sec-Fetch-Site: same-origin` ile. Gövdesinde dosya olabilenler (gönderim, yanıt, ilet, taslağa ek) proxy'den geçmez, akışla 32 MB'ta kesilir; JSON gövdeler 8 MB'ta.
+
+### info@ / Sahipsiz ve Adresler (bilet 25)
+
+- Ekip kutusu `/team/...` (`GET /v1/team/threads`, `…/search`, `…/counts`): Açık'ta süzgeç (Tümü / info@ / Sahipsiz, `?source=`), okuma bölmesinde ipucu (Bcc ile geldi, Bırakılmış adres, info@'ya geldi) ve "Atanan: …". Durum bütün YK için tek: okundu, yıldız, arşiv, çöp `POST /v1/team/messages/batch`, `…/trash/empty` (server action). DK salt okur: yazma düğmesi yok, açmak okundu yapmaz; ekip taslaklarını salt okur görür.
+- Ata: etkin adreslerden çoklu seçim (`GET /v1/addresses?state=active`); yeni kişiye konuşmanın son iletisi atanır (`POST …/assign`), çıkarılan kişi onu taşıyan her iletiden geri alınır (`POST …/unassign`).
+- Adresler (YK yazar, DK bütün ekranı salt okur görür; DK'nın yazma action'ı arka uca gitmez): bütün adresler, özet şeridi, süzgeçler (Karar bekleyen, YK'da değil, durumlar), satırda Exchange'te eklendi, Atamayı geri al, Bırak, YK'dan çıkış sorusu (Bırak / Kalsın), Geri ver, Exchange'ten kaldırılsın / kaldırıldı, İletileri devret (`POST /v1/team/reassign`, hemen "Geri al"), Kulüp e-postası eşitleme durumu; "Exchange planını indir" (JSON). Yeni kişiye adres atamak için üye araması arka uçta yok (açık iş).
 
 ### BFF
 

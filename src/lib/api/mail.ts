@@ -9,7 +9,7 @@
  * each such path becomes this site's file route (src/app/api/mail), and only
  * a path of the shapes below does; any other is dropped.
  */
-import type { AttachmentInfo, MailAddress, MailMessage, MessageSummary } from '@/components/mail/types';
+import type { AttachmentInfo, MailAddress, MailMessage, MessageSummary, TeamHint } from '@/components/mail/types';
 
 export type BackendAddress = { name?: string; address: string };
 
@@ -31,6 +31,10 @@ export type BackendMessage = {
   has_attachments: boolean;
   junk?: boolean;
   state: BackendState;
+  /** The team's view (ticket 18): why the message is there. */
+  hint?: 'bcc' | 'released_address' | 'info' | null;
+  /** The team's view: whom it was given to ("Atanan: X"). */
+  assigned_to?: { address: string; assigned_at?: string }[] | null;
 };
 
 /** handlers.AttachmentInfo. */
@@ -58,6 +62,8 @@ export type BackendThreadSummary = {
   unread_count: number;
   starred: boolean;
   has_attachments: boolean;
+  /** The team's view: the addresses its messages were given to. */
+  assigned_to?: string[] | null;
 };
 
 /** mail.ThreadPage. */
@@ -80,8 +86,8 @@ export function conversationAccess(thread: unknown): Readonly<{ writable: boolea
   return { writable: writable === true, readOnly: writable === false };
 }
 
-/** mail.Counts: unread conversations per view. */
-export type BackendCounts = Partial<Record<'inbox' | 'starred' | 'sent' | 'drafts' | 'archive' | 'junk' | 'trash', number>>;
+/** mail.Counts and mail.TeamCounts: unread conversations per view. */
+export type BackendCounts = Partial<Record<'inbox' | 'open' | 'assigned' | 'starred' | 'sent' | 'drafts' | 'archive' | 'junk' | 'trash', number>>;
 
 /** This site's route that serves the backend's files and message bodies to the browser. */
 export const MAIL_FILE_PREFIX = '/api/mail';
@@ -164,9 +170,28 @@ function addresses(list: BackendAddress[] | null | undefined): MailAddress[] {
   return (list ?? []).filter((item) => item && typeof item.address === 'string').map((item) => (item.name ? { name: item.name, address: item.address } : { address: item.address }));
 }
 
+const HINTS: Readonly<Record<string, TeamHint>> = { bcc: 'bcc', released_address: 'released-address', info: 'to-info' };
+
+/** The team box's hint as the parts name it; undefined for none or one it does not know. */
+export function teamHintOf(hint: unknown): TeamHint | undefined {
+  return typeof hint === 'string' && Object.hasOwn(HINTS, hint) ? HINTS[hint] : undefined;
+}
+
+/** The addresses a message or a row was given to, each once, in the order given. */
+function assignees(list: readonly (string | { address?: unknown } | null | undefined)[] | null | undefined): string[] | undefined {
+  const out: string[] = [];
+  for (const item of list ?? []) {
+    const address = typeof item === 'string' ? item : item && typeof item.address === 'string' ? item.address : null;
+    if (address && !out.includes(address)) out.push(address);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 /** A list row: the conversation's latest message as the view sees it. */
 export function summaryFrom(row: BackendThreadSummary, { draft = false }: { draft?: boolean } = {}): MessageSummary {
+  const assignedTo = assignees(row.assigned_to);
   return {
+    ...(assignedTo ? { assignedTo } : {}),
     id: String(row.id),
     from: address(row.from),
     to: addresses(row.to),
@@ -207,7 +232,11 @@ export function attachmentFrom(attachment: BackendAttachment): AttachmentInfo | 
 
 /** A message of a conversation, without its body until `detail` brings it. */
 export function messageFrom(message: BackendMessage, detail?: BackendMessageDetail): MailMessage {
+  const hint = teamHintOf(message.hint);
+  const assignedTo = assignees(message.assigned_to);
   const base: MailMessage = {
+    ...(hint ? { hint } : {}),
+    ...(assignedTo ? { assignedTo } : {}),
     id: String(message.id),
     from: address(message.from),
     to: addresses(message.to),
@@ -220,6 +249,7 @@ export function messageFrom(message: BackendMessage, detail?: BackendMessageDeta
     hidden: message.state?.hidden === true || undefined,
     hasAttachments: message.has_attachments,
   };
+
   if (!detail) return base;
   const html = typeof detail.html === 'string' ? mapBodyPaths(detail.html) : undefined;
   return {

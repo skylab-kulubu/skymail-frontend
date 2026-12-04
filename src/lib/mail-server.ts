@@ -3,6 +3,7 @@ import { cache } from 'react';
 import type { MailMessage, MailView, MessageSummary } from '@/components/mail/types';
 import { initiallyExpanded } from '@/components/mail/thread-state';
 import { can, type MailScope } from '@/lib/access';
+import { addressRecordsFrom, type AddressRecord } from '@/lib/address-admin';
 import { pageAccess } from '@/lib/access-server';
 import { callBackend, type BackendFailure } from '@/lib/api/backend';
 import {
@@ -21,9 +22,9 @@ import { backendUrl } from '@/lib/runtime-config';
 import { signatureHtml, signaturesByAddress } from '@/lib/signatures';
 
 /**
- * "Benim postalarım" and DK's reading of it, from skymail-backend (ticket 14):
- * the person's own view under /v1/me, an address holder's under
- * /v1/people/<sub>. The team box (ticket 25) has no routes there yet.
+ * The mail views from skymail-backend: "Benim postalarım" (ticket 14) under
+ * /v1/me, DK's reading of an address holder's under /v1/people/<sub>, and
+ * "info@ / Sahipsiz" (tickets 18, 41) under /v1/team.
  */
 
 const SUB = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -36,7 +37,7 @@ export function scopeBase(scope: MailScope): string | null {
     case 'person':
       return SUB.test(scope.sub) ? `/v1/people/${scope.sub.toLowerCase()}` : null;
     case 'team':
-      return null;
+      return '/v1/team';
   }
 }
 
@@ -155,6 +156,38 @@ export const loadOwnCounts = cache(async (): Promise<BackendCounts | null> => {
   const result = await call<BackendCounts>('/v1/me/counts');
   return result.ok ? result.data : null;
 });
+
+/** The unread conversations per view of the team box (the menu's badges, YK and DK); null when unknown. */
+export const loadTeamCounts = cache(async (): Promise<BackendCounts | null> => {
+  const access = await pageAccess();
+  if (!access || !can(access, 'teamRead')) return null;
+  const result = await call<BackendCounts>('/v1/team/counts');
+  return result.ok ? result.data : null;
+});
+
+/**
+ * Whom a message of the team box may be given to (Ata): the active club
+ * addresses (GET /v1/addresses?state=active), by address. YK only; empty
+ * when they cannot be read.
+ */
+export async function loadAssignable(): Promise<string[]> {
+  const access = await pageAccess();
+  if (!access || !can(access, 'teamWrite')) return [];
+  const result = await call<unknown>('/v1/addresses?state=active');
+  if (!result.ok || !Array.isArray(result.data)) return [];
+  return result.data
+    .filter((row): row is { address: string; state: string } => Boolean(row) && typeof row.address === 'string' && row.state === 'active')
+    .map((row) => row.address)
+    .sort((a, b) => a.localeCompare(b, 'tr'));
+}
+
+/** Every club address (GET /v1/addresses) for "Adresler"; null when they cannot be read or the caller is not YK. */
+export async function loadAddresses(): Promise<AddressRecord[] | null> {
+  const access = await pageAccess();
+  if (!access || !can(access, 'addresses')) return null;
+  const result = await call<unknown>('/v1/addresses');
+  return result.ok ? addressRecordsFrom(result.data) : null;
+}
 
 export function isFailure<T extends object>(value: T | Failure): value is Failure {
   return 'failure' in value;

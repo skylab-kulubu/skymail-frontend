@@ -88,10 +88,10 @@ function problem(json, res, status, code, params = {}, retryAfter) {
  * One send as the backend makes it: the triggers in the subject, the same key
  * answering the first send again. `answer(status, body, headers)`.
  */
-function sendOne({ sub, key, address, message, files }, answer) {
+function sendOne({ sub, key, address, allowed = [address], message, files }, answer) {
   const subject = message?.subject ?? "";
   if (!key) return answer(400, { code: "mail.idempotency_key_required", status: 400 });
-  if (message?.from !== address) return answer(403, { code: "mail.from_not_allowed", status: 403 });
+  if (!allowed.includes(message?.from)) return answer(403, { code: "mail.from_not_allowed", status: 403 });
   const blocked = files.findIndex((file) => file.name.toLowerCase().endsWith(".exe"));
   if (blocked >= 0) return answer(400, { code: "mail.attachment_blocked", status: 400, params: { index: blocked } });
   if (subject.includes("e2e: sınır")) return answer(429, { code: "mail.rate_limited", status: 429, params: { limit: "messages_per_minute", max: 10, retry_after: 42 } }, { "Retry-After": "42" });
@@ -102,7 +102,7 @@ function sendOne({ sub, key, address, message, files }, answer) {
   let record = records.get(`${sub} ${key}`);
   if (record && record.state !== "failed") return answer(202, record, { "Idempotent-Replayed": "true" });
   if (!record) {
-    record = { id: randomUUID(), state: "sending", from: address, subject, recipients: (message.to ?? []).length, attachments: files.length, attempts: 0, polls: 0 };
+    record = { id: randomUUID(), state: "sending", from: message.from, subject, recipients: (message.to ?? []).length, attachments: files.length, attempts: 0, polls: 0 };
     records.set(`${sub} ${key}`, record);
     bySub.set(sub, [record, ...(bySub.get(sub) ?? [])]);
   }
@@ -164,10 +164,13 @@ const revisionOf = (url) => (url.searchParams.has("revision") ? Number(url.searc
 
 /**
  * Answers the writing routes under /v1/me and the signatures; false for any
- * other path. `box` is the caller's mail (fake-mail.mjs mailboxOf).
+ * other path. `box` is the caller's mail (fake-mail.mjs mailboxOf). The team
+ * box (fake-team.mjs) passes base /v1/team, sub "team" (its drafts and sends
+ * are all of YK's), info@ as `address` and the caller's own address in
+ * `allowed`.
  */
-export function sendRoute(req, res, url, sub, address, { json, box }) {
-  const rest = url.pathname.slice("/v1/me".length);
+export function sendRoute(req, res, url, sub, address, { json, box, base = "/v1/me", allowed = [address] }) {
+  const rest = url.pathname.slice(base.length);
   const answer = (status, body, headers = {}) => {
     for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
     json(res, status, status >= 400 ? { message: `backend: ${body.code}`, ...body } : body);
@@ -221,7 +224,7 @@ export function sendRoute(req, res, url, sub, address, { json, box }) {
       const full = original ? { ...defaults(original, m[2], address), ...message } : message;
       const key = req.headers["idempotency-key"];
       sendLog.push({ sub, key, way: m[2] ?? "new", original: m[1] ? Number(m[1]) : undefined, contentType: type, from: full?.from, to: full?.to, subject: full?.subject, body: full?.body, files });
-      sendOne({ sub, key, address, message: full, files }, answer);
+      sendOne({ sub, key, address, allowed, message: full, files }, answer);
     });
     return true;
   }
@@ -248,9 +251,9 @@ export function sendRoute(req, res, url, sub, address, { json, box }) {
           draft.files = d.attachments.filter((a) => !carried || carried.includes(a.id)).map((a) => ({ ...a }));
         }
       }
-      if (draft.from !== address) return problem(json, res, 403, "mail.from_not_allowed");
+      if (!allowed.includes(draft.from)) return problem(json, res, 403, "mail.from_not_allowed");
       mine.set(draft.id, draft);
-      draftLog.push({ sub, action: "create", id: draft.id, request: r });
+      draftLog.push({ sub, base, action: "create", id: draft.id, request: r });
       json(res, 201, shown(draft));
     });
     return true;
@@ -324,7 +327,7 @@ export function sendRoute(req, res, url, sub, address, { json, box }) {
       }
       const message = { from: draft.from, to: draft.to, cc: draft.cc, bcc: draft.bcc, subject: draft.subject, body: { content_type: "html", content } };
       sendLog.push({ sub, key, way: "draft", draft: draft.id, revision: draft.revision, contentType: "", from: draft.from, to: draft.to, subject: draft.subject, body: message.body, files: draft.files.map(({ name, size }) => ({ name, size })) });
-      sendOne({ sub, key, address, message, files: draft.files }, (status, body, headers) => {
+      sendOne({ sub, key, address, allowed, message, files: draft.files }, (status, body, headers) => {
         // Sent (or it may have gone): no longer a draft. Failed: it stays, with its send.
         if (status === 202) mine.delete(draft.id);
         else if (body?.params?.send_id) draft.last_send_id = body.params.send_id;
