@@ -43,14 +43,25 @@ const SEARCH_DELAY_MS = 300;
  * ad.soyad address or writes another, and gives it (POST /v1/addresses). The
  * address is checked as it is typed, as skymail-backend checks it; the
  * backend's refusals (taken, quarantined, not a Member …) are said under the
- * form. YK's alone: the screen draws it only when it is writable.
+ * form. Opened from a free row ("Bu adresi ver") it holds that address
+ * from the start and no suggestion replaces it. YK's alone: the screen
+ * draws it only when it is writable.
  */
-export function GiveAddressDialog({ onOpenChange, onDone }: { onOpenChange: (open: boolean) => void; onDone: (text: string) => void }) {
+export function GiveAddressDialog({
+  address: given,
+  onOpenChange,
+  onDone,
+}: {
+  /** The free address a row offered; the field starts with it. */
+  address?: string;
+  onOpenChange: (open: boolean) => void;
+  onDone: (text: string) => void;
+}) {
   const [found, setFound] = useState<MemberChoice[]>([]);
   const [member, setMember] = useState<MemberChoice | null>(null);
   const [searching, setSearching] = useState(false);
   const [searchFailure, setSearchFailure] = useState<string | null>(null);
-  const [local, setLocal] = useState('');
+  const [local, setLocal] = useState(given ? localPartOf(given) : '');
   const [suggestion, setSuggestion] = useState<Suggestion | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -100,6 +111,8 @@ export function GiveAddressDialog({ onOpenChange, onDone }: { onOpenChange: (ope
     setFailure(null);
     setSuggestion(null);
     const seq = ++suggestSeq.current;
+    // The row's address stays whoever is chosen.
+    if (given) return;
     if (!next || next.address) {
       setLocal('');
       return;
@@ -140,7 +153,7 @@ export function GiveAddressDialog({ onOpenChange, onDone }: { onOpenChange: (ope
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Adres ver</DialogTitle>
-          <DialogDescription>Yeni adres Exchange&apos;te eklenene dek bekler.</DialogDescription>
+          <DialogDescription>{given ? `${given} seçilen üyeye verilir.` : "Yeni adres Exchange'te eklenene dek bekler."}</DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-3">
           <Field label="Üye" error={searchFailure ?? undefined}>
@@ -162,7 +175,7 @@ export function GiveAddressDialog({ onOpenChange, onDone }: { onOpenChange: (ope
               {`${member.name} kişisinin adresi var: ${member.address}${member.addressState ? ` (${STATE_LABEL[member.addressState]})` : ''}.`}
             </Notice>
           ) : null}
-          {member && !member.address ? (
+          {(member ? !member.address : Boolean(given)) ? (
             <Field label="Adres" error={fieldProblem ?? undefined}>
               <div className="flex min-w-0 items-center gap-2">
                 <Input
@@ -170,6 +183,8 @@ export function GiveAddressDialog({ onOpenChange, onDone }: { onOpenChange: (ope
                   value={local}
                   onChange={(event) => {
                     setFailure(null);
+                    // What the person types wins over a suggestion still on its way.
+                    suggestSeq.current += 1;
                     setLocal(localPartOf(event.target.value));
                   }}
                   inputSize="sm"

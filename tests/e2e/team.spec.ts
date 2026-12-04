@@ -30,6 +30,7 @@ const paneHeader = (page: Page) => pane(page).locator("section > header");
 const row = (page: Page, subject: string) => page.getByRole("button", { name: new RegExp(`^(?!Yıldız: ).*${subject}`) });
 const KAGAN = "kagan.kivanc@yildizskylab.com";
 const ALI = "ali.veli@yildizskylab.com";
+const AYSE = "ayse.yilmaz@yildizskylab.com";
 
 test("YK reads Açık with its filter, why each message came and whom it was given to", async ({ page, signIn }) => {
   await signIn("yk");
@@ -79,13 +80,16 @@ test("YK opens a message for all of YK, assigns it and takes it back", async ({ 
     await page.keyboard.press("Escape");
   };
 
-  // Vazgeç forgets the choice: the window opens again from what is assigned.
+  // People are listed by name and address and found by name; Vazgeç forgets the choice: the window opens again from what is assigned.
   await openAta();
-  await pick(KAGAN);
+  await dialog.getByRole("combobox", { name: "Kişiler" }).fill("Ayşe");
+  await expect(page.getByRole("option")).toHaveText([`Ayşe Yılmaz (${AYSE})`]);
+  await page.getByRole("option", { name: `Ayşe Yılmaz (${AYSE})` }).click();
+  await expect(dialog.getByRole("button", { name: `Ayşe Yılmaz (${AYSE}) çıkar` })).toBeVisible();
   await dialog.getByRole("button", { name: "Vazgeç" }).click();
   await expect(dialog).toHaveCount(0);
   await openAta();
-  await expect(dialog.getByRole("button", { name: `${KAGAN} çıkar` })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: `Ayşe Yılmaz (${AYSE}) çıkar` })).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "Kaydet" })).toBeDisabled();
 
   // Another YK member assigns it while this page shows it, before Ata is pressed and with no reload: the
@@ -99,7 +103,7 @@ test("YK opens a message for all of YK, assigns it and takes it back", async ({ 
   expect(other.status()).toBe(200);
   await expect(paneHeader(page).getByText(new RegExp(`^Atanan: .*${ALI}`))).toHaveCount(0);
   await openAta();
-  await expect(dialog.getByRole("button", { name: `${ALI} çıkar` })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: `Ali Veli (${ALI}) çıkar` })).toBeVisible();
   await pick(KAGAN);
   await dialog.getByRole("button", { name: "Kaydet" }).click();
   await expect(dialog).toHaveCount(0);
@@ -111,7 +115,7 @@ test("YK opens a message for all of YK, assigns it and takes it back", async ({ 
 
   // Taken off: every message that carries the assignee gives it back; the other member's stays.
   await openAta();
-  await expect(dialog.getByRole("button", { name: `${ALI} çıkar` })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: `Ali Veli (${ALI}) çıkar` })).toBeVisible();
   await dialog.getByRole("button", { name: `${KAGAN} çıkar` }).click();
   await dialog.getByRole("button", { name: "Kaydet" }).click();
   await expect(dialog).toHaveCount(0);

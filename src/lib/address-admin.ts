@@ -16,10 +16,10 @@ export type AccountSync = 'pending' | 'failedTaken' | 'failed';
 
 /**
  * The address's last Exchange command (EXCHANGE_ALIAS_MODE=auto; SPEC §5):
- * on its way, failed for good with the worker's reason, or expired with no
- * answer. Done (succeeded), and manual mode, are null: nothing to say.
+ * on its way, done, failed for good with the worker's reason, or expired
+ * with no answer. Manual mode, and an address with no command, are null.
  */
-export type ExchangeStatus = Readonly<{ state: 'sending' } | { state: 'failed'; reason: string | null } | { state: 'expired' }>;
+export type ExchangeStatus = Readonly<{ state: 'sending' } | { state: 'done' } | { state: 'failed'; reason: string | null } | { state: 'expired' }>;
 
 export type AddressRecord = Readonly<{
   address: string;
@@ -61,6 +61,7 @@ function exchangeOf(row: Record<string, unknown>): ExchangeStatus | null {
   if (!command || typeof command !== 'object') return null;
   const { state, reason } = command as Record<string, unknown>;
   if (state === 'pending' || state === 'published') return { state: 'sending' };
+  if (state === 'succeeded') return { state: 'done' };
   if (state === 'failed') return { state: 'failed', reason: typeof reason === 'string' && reason ? reason : null };
   if (state === 'expired') return { state: 'expired' };
   return null;
@@ -104,6 +105,26 @@ export function addressRecordsFrom(data: unknown): AddressRecord[] {
     });
   }
   return out.sort((a, b) => a.address.localeCompare(b.address, 'tr'));
+}
+
+/**
+ * Whether the Exchange worker takes the aliases on and off
+ * (EXCHANGE_ALIAS_MODE=auto): skymail-backend gives a row its last command
+ * only in that mode, so a single row with one says so. With none (manual,
+ * or auto before its first command) YK is told the manual way.
+ */
+export function exchangeAuto(records: readonly AddressRecord[]): boolean {
+  return records.some((record) => record.exchange !== null);
+}
+
+/** What asking an alias off Exchange does, as the confirmation says it: a line of the plan YK works from, or a command to the Exchange worker. */
+export function removalText(auto: boolean): string {
+  return auto ? 'Kaldırma isteği Exchange işçisine gönderilir.' : 'Adres Exchange planına kaldırılacak olarak yazılır.';
+}
+
+/** The same once it went through. */
+export function removalDoneText(address: string, auto: boolean): string {
+  return auto ? `${address} Exchange işçisine gönderildi.` : `${address} Exchange planına kaldırılacak olarak yazıldı.`;
 }
 
 /** The strip above the list (ticket 25): active, waiting for Exchange, released, quarantine over, out of YK, a decision waiting. */
@@ -185,7 +206,9 @@ export type AddressAction =
   /** Auto mode: the failed or expired Exchange command sent again (POST …/exchange-retry). */
   | 'retryExchange'
   /** The row's newest open reassignment taken back (POST /v1/team/reassign/{id}/revoke). */
-  | 'revokeReassignment';
+  | 'revokeReassignment'
+  /** A free address given to someone new: "Adres ver" opened with it (POST /v1/addresses). */
+  | 'giveTo';
 
 export const ACTION_LABEL: Readonly<Record<AddressAction, string>> = {
   confirmExchange: "Exchange'te eklendi",
@@ -199,6 +222,7 @@ export const ACTION_LABEL: Readonly<Record<AddressAction, string>> = {
   confirmRemoved: "Exchange'ten kaldırıldı",
   retryExchange: "Exchange'e yeniden gönder",
   revokeReassignment: 'Devri geri al',
+  giveTo: 'Bu adresi ver',
 };
 
 /**
@@ -206,9 +230,10 @@ export const ACTION_LABEL: Readonly<Record<AddressAction, string>> = {
  * that is no longer theirs gets it back, or their mail goes to a successor,
  * only while they hold no other pending or active address (the backend's
  * address.owner_has_address and mail.person_still_active), and never after
- * their account was erased.
+ * their account was erased. An address anyone may have (quarantine over,
+ * or removed with no quarantine running) is offered to someone new.
  */
-export function addressActions(record: AddressRecord, records: readonly AddressRecord[], reassignments: readonly OpenReassignment[] = []): AddressAction[] {
+export function addressActions(record: AddressRecord, records: readonly AddressRecord[], reassignments: readonly OpenReassignment[] = [], now: Date = new Date()): AddressAction[] {
   const actions: AddressAction[] = [];
   // A command that failed for good or got no answer is sent again only while Exchange still has work for the row.
   const retry = (record.exchange?.state === 'failed' || record.exchange?.state === 'expired') && (record.state === 'pending' || (record.removalRequested && record.state !== 'removed'));
@@ -223,11 +248,20 @@ export function addressActions(record: AddressRecord, records: readonly AddressR
     default: {
       const holdsAnother = records.some((other) => other.ownerSub === record.ownerSub && (other.state === 'pending' || other.state === 'active'));
       if (record.ownerSub !== ERASED_OWNER && !holdsAnother) actions.push('giveBack', 'reassign');
+      if (isFree(record, now)) actions.push('giveTo');
       if (record.state !== 'removed') actions.push(record.removalRequested ? 'confirmRemoved' : 'requestRemoval');
     }
   }
   if (reassignments.length > 0) actions.push('revokeReassignment');
   return actions;
+}
+
+/** Whether anyone may be given the address (skymail-backend's assignment rule): its quarantine is over, or it was removed with none running. */
+export function isFree(record: AddressRecord, now: Date = new Date()): boolean {
+  if (record.state === 'available') return true;
+  if (record.state !== 'removed') return false;
+  const until = record.quarantineUntil ? Date.parse(record.quarantineUntil) : Number.NaN;
+  return Number.isNaN(until) || until <= now.getTime();
 }
 
 /** An open reassignment (GET /v1/team/reassignments?state=open): the leaver's mail given to a successor's active address. */
@@ -383,6 +417,8 @@ export function exchangeText(record: AddressRecord): string | null {
   const adding = record.state === 'pending';
   if (!adding && !record.removalRequested) return null;
   switch (exchange.state) {
+    case 'done':
+      return null;
     case 'sending':
       return adding ? "Exchange'e ekleniyor" : "Exchange'ten kaldırılıyor";
     case 'failed': {

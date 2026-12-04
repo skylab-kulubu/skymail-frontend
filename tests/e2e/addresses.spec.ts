@@ -47,7 +47,7 @@ test("DK reads the whole of Adresler and changes nothing: no button, no write se
   await expect(row(page, "eski.uye@yildizskylab.com").getByText(/^Postası devredildi: Ayşe Yılmaz \(ayse\.yilmaz@yildizskylab\.com\), 2 ileti/)).toBeVisible();
   await expect(row(page, "mert.demir@yildizskylab.com").getByText("Exchange'e eklenemedi: adres Exchange'te başka bir alıcıda")).toBeVisible();
   await expect(list.getByRole("button")).toHaveCount(0);
-  for (const name of ["Adres ver", "Bırak", "Kalsın", "Geri ver", "İletileri devret", "Exchange'te eklendi", "Atamayı geri al", "Devri geri al", "Exchange'e yeniden gönder"]) {
+  for (const name of ["Adres ver", "Bırak", "Kalsın", "Geri ver", "İletileri devret", "Exchange'te eklendi", "Atamayı geri al", "Devri geri al", "Exchange'e yeniden gönder", "Bu adresi ver"]) {
     await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
   }
   await page.getByRole("searchbox", { name: "Adres ya da ad ara" }).fill("ece");
@@ -224,6 +224,47 @@ test("auto mode: a failed Exchange command is said on the row and sent again", a
   await expect(mert.getByText("Exchange'e ekleniyor", { exact: true })).toBeVisible();
   await expect(mert.getByRole("button", { name: "Exchange'e yeniden gönder" })).toHaveCount(0);
   expect((await changes(page)).map((c) => `${c.action} ${c.address}`)).toContain("exchange-retry mert.demir@yildizskylab.com");
+});
+
+test("auto mode: asking an alias off says it goes to the Exchange worker, not into a plan", async ({ page, signIn }) => {
+  await signIn("yk");
+  await page.goto("/addresses");
+  const baskan = row(page, "eski.baskan@yildizskylab.com");
+  await baskan.getByRole("button", { name: "Exchange'ten kaldırılsın" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Exchange'ten kaldırılsın mı?" });
+  await expect(dialog.getByText("Oya Kurt, eski.baskan@yildizskylab.com. Kaldırma isteği Exchange işçisine gönderilir.")).toBeVisible();
+  await expect(dialog.getByText(/planına/)).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Exchange'ten kaldırılsın", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "eski.baskan@yildizskylab.com Exchange işçisine gönderildi." })).toBeVisible();
+  expect((await changes(page)).map((c) => `${c.action} ${c.address}`)).toContain("request-removal eski.baskan@yildizskylab.com");
+});
+
+test("Bu adresi ver: a free row opens Adres ver with its address, kept whoever is chosen", async ({ page, signIn }) => {
+  await signIn("yk");
+  await page.goto("/addresses");
+  // Quarantine still running: only its owner may have it back, nobody new.
+  await expect(row(page, "ayrilan.uye@yildizskylab.com").getByRole("button", { name: "Bu adresi ver" })).toHaveCount(0);
+  await row(page, "eski.baskan@yildizskylab.com").getByRole("button", { name: "Bu adresi ver" }).click();
+  const dialog = page.getByRole("dialog", { name: "Adres ver" });
+  await expect(dialog.getByText("eski.baskan@yildizskylab.com seçilen üyeye verilir.")).toBeVisible();
+  const field = dialog.getByRole("textbox", { name: "Adres" });
+  await expect(field).toHaveValue("eski.baskan");
+  const give = dialog.getByRole("button", { name: "Ver", exact: true });
+  await expect(give).toBeDisabled();
+  await dialog.getByRole("combobox", { name: "Üye" }).fill("gulay");
+  await page.getByRole("option", { name: /^Gülay Şahin/ }).click();
+  // No ad.soyad suggestion replaces the row's address.
+  await page.waitForTimeout(500);
+  await expect(field).toHaveValue("eski.baskan");
+  await give.click();
+  await expect(dialog).toHaveCount(0);
+  // Asked off Exchange in the test before: pending until the alias is added again.
+  await expect(page.getByRole("status").filter({ hasText: "eski.baskan@yildizskylab.com verildi. Exchange'te eklenince etkin olur." })).toBeVisible();
+  const baskan = row(page, "eski.baskan@yildizskylab.com");
+  await expect(baskan.getByText("Gülay Şahin", { exact: true })).toBeVisible();
+  await expect(baskan.getByText("Exchange bekliyor", { exact: true })).toBeVisible();
+  expect((await changes(page)).map((c) => `${c.action} ${c.address}`)).toContain("assign eski.baskan@yildizskylab.com");
 });
 
 test("Bırak asks first and releases; the Exchange plan downloads as a file", async ({ page, signIn }) => {
