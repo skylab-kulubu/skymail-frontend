@@ -408,4 +408,4 @@ Eksik zorunlu değişkenle production süreci başlamaz (`src/instrumentation-no
 
 ## Lisans
 
-MIT, Yusuf Açmacı (`LICENSE`). skynotify-frontend'den kopyalanan ya da uyarlanan dosyalar Enes Genç'in MIT lisansı altındadır; liste ve tam metin `THIRD_PARTY_NOTICES.md`'de, her dosyanın başında da kaynak commit ve telif satırı var.
+MIT — bkz. [LICENSE](LICENSE). skynotify-frontend'den kopyalanan ya da uyarlanan dosyalar kendi MIT lisansıyla gelir; liste ve tam metin [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)'de, her dosyanın başında da kaynak commit ve telif satırı var.
