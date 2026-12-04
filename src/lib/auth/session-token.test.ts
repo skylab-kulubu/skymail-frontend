@@ -9,9 +9,11 @@ import {
   clientRoles,
   createRefreshStore,
   endKeycloakSession,
+  keycloakLogoutUrl,
   REFRESH_ERROR,
   refreshIfExpiring,
   sessionFromToken,
+  sessionIdOf,
   tokenFromSignIn,
   type SessionToken,
 } from "./session-token";
@@ -31,7 +33,16 @@ describe("the sign-in", () => {
     assert.deepEqual(signedIn.roles, ["skymail:use", "skymail:manage"]);
     assert.equal(signedIn.subject, "ayse");
     assert.equal(signedIn.expiresAt, 100_000);
+    assert.equal(tokenFromSignIn({ access_token: ACCESS }, { clientId: "skymail", profile: {}, now: () => 42 }).signedInAt, 42);
     assert.deepEqual(clientRoles("not a jwt", "skymail"), []);
+  });
+});
+
+describe("the Keycloak session", () => {
+  it("is read from the access token's sid", () => {
+    assert.equal(sessionIdOf(jwt({ sid: "kc-1" })), "kc-1");
+    assert.equal(sessionIdOf(ACCESS), null);
+    assert.equal(sessionIdOf("not a jwt"), null);
   });
 });
 
@@ -99,6 +110,16 @@ describe("signing out", () => {
     }) as unknown as typeof globalThis.fetch;
     assert.equal(await endKeycloakSession("r1", { issuer: "https://kc", clientId: "skymail", clientSecret: "s", fetch: down, log: (line) => lines.push(line) }), false);
     assert.deepEqual(lines, ["SkyMail: keycloak logout failed status=400 error=invalid_grant", "SkyMail: keycloak logout failed status=0 error=TypeError"]);
+  });
+});
+
+describe("Keycloak's end_session address", () => {
+  it("carries id_token_hint for a live session, client_id alone for one Keycloak ended", () => {
+    const live = new URL(keycloakLogoutUrl({ issuer: "https://kc/realms/r", clientId: "skymail", returnTo: "https://mail.yildizskylab.com", idToken: "id1" }));
+    assert.equal(live.pathname, "/realms/r/protocol/openid-connect/logout");
+    assert.deepEqual(Object.fromEntries(live.searchParams), { client_id: "skymail", post_logout_redirect_uri: "https://mail.yildizskylab.com", id_token_hint: "id1" });
+    const ended = new URL(keycloakLogoutUrl({ issuer: "https://kc/realms/r", clientId: "skymail", returnTo: "https://mail.yildizskylab.com" }));
+    assert.deepEqual(Object.fromEntries(ended.searchParams), { client_id: "skymail", post_logout_redirect_uri: "https://mail.yildizskylab.com" });
   });
 });
 

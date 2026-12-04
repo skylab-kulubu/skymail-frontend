@@ -9,7 +9,7 @@ import { redirect } from "next/navigation";
 import { signIn, signOut } from "@/auth";
 import { safeCallbackPath } from "@/lib/auth/redirect";
 import { sessionToken } from "@/lib/auth/server-token";
-import { endKeycloakSession } from "@/lib/auth/session-token";
+import { endKeycloakSession, keycloakLogoutUrl } from "@/lib/auth/session-token";
 import { keycloakSettings } from "@/lib/runtime-config";
 
 /** Sends the browser to Keycloak's login, coming back to `callbackUrl`. */
@@ -33,15 +33,12 @@ async function appOrigin(): Promise<string> {
  * otherwise sign the next "Giriş yap" straight back in as the same person.
  */
 export async function signOutOfKeycloak(): Promise<void> {
+  // null when Keycloak already ended the session (back-channel logout): no
+  // refresh token to spend, no id_token_hint (keycloakLogoutUrl).
   const token = await sessionToken({ refresh: false });
   const { issuer, clientId, clientSecret } = keycloakSettings();
   // Keycloak's session ends on the server first: its refresh token is dead whatever the browser does next.
   if (token?.refreshToken) await endKeycloakSession(token.refreshToken, { issuer, clientId, clientSecret });
   await signOut({ redirect: false });
-
-  const logout = new URL(`${issuer}/protocol/openid-connect/logout`);
-  logout.searchParams.set("client_id", clientId);
-  logout.searchParams.set("post_logout_redirect_uri", await appOrigin());
-  if (token?.idToken) logout.searchParams.set("id_token_hint", token.idToken);
-  redirect(logout.toString());
+  redirect(keycloakLogoutUrl({ issuer, clientId, returnTo: await appOrigin(), idToken: token?.idToken }));
 }
