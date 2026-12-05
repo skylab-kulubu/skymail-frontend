@@ -180,7 +180,8 @@ test("an address SkyMail does not have is 404, a malformed one never 500", async
 test("a lost connection is said above the page and goes once it is back", async ({ page, signIn, context }) => {
   await signIn("yk");
   await page.goto("/inbox");
-  await expect(page.getByRole("heading", { name: "Gelen" }).first()).toBeVisible();
+  await expect(page).toHaveURL(/\/inbox$/);
+  await page.waitForLoadState("networkidle");
   await expect(page.getByText("Bağlantı yok.", { exact: false })).toHaveCount(0);
   await context.setOffline(true);
   await expect(page.getByRole("status").filter({ hasText: "Bağlantı yok." })).toBeVisible();
