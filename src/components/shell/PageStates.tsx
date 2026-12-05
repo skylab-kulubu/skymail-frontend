@@ -49,6 +49,15 @@ export function PersonMissing() {
   );
 }
 
+/** DK opened an address holder's drafts by their address: personal drafts are theirs alone (SPEC §7.3). */
+export function PersonDraftsHidden() {
+  return (
+    <Centered>
+      <StateCard icon={Lock} level={2} title="Kişisel taslaklar yalnız sahibine görünür." />
+    </Centered>
+  );
+}
+
 /** A page the person may not open, reached by its address. */
 export function NoAccessHere() {
   return (
