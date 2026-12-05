@@ -143,8 +143,10 @@ function addresses(req, res, url) {
   if (!who.roles.includes("skymail:manage") && !who.roles.includes("skymail:read")) {
     return json(res, 403, { code: "server.forbidden", status: 403 });
   }
-  // session.ts ykFirst: a SkyMail that has given no address yet.
-  if (who.c.sub === "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a") return json(res, 200, []);
+  // session.ts ykFirst: a SkyMail that has given no address yet; Ata's list of the active ones cannot be read (503).
+  if (who.c.sub === "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a") {
+    return url.searchParams.get("state") === "active" ? json(res, 503, { code: "server.unavailable", status: 503 }) : json(res, 200, []);
+  }
   const states = url.searchParams.get("state")?.split(",");
   json(res, 200, ADDRESSES.filter((a) => !states || states.includes(a.state)).map(shown));
 }
