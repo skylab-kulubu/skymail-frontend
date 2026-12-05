@@ -58,7 +58,6 @@ SOFTWARE.
 | `tests/e2e/fixtures/session.ts` | `tests/e2e/fixtures/session.ts` | uyarlama |
 | `tests/e2e/fixtures/index.ts` | `tests/e2e/fixtures/index.ts` | uyarlama |
 | `.github/workflows/checks.yml` | `.github/workflows/checks.yml` | uyarlama |
-| `.github/workflows/release.yml` | `.github/workflows/release.yml` | uyarlama |
 | `Dockerfile` | `Dockerfile` | uyarlama |
 
 ## Yarn (BSD 2-Clause)
