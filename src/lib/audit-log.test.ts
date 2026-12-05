@@ -45,6 +45,9 @@ describe('Denetim kaydı', () => {
     assert.equal(accessWhere(list), 'Adı okunamayan kişi · Benim postalarım');
     assert.equal(accessDetail(list), 'Gelen · sayfa 3');
     const all = accessPageFrom({ items: [{ id: 2, at: '2026-12-05T10:00:00Z', action: 'mail.searched', box: 'team', details: { q: '<b>x</b>', folder: 'all', source: 'unowned' } }] })!.items[0];
+    // The filter's days are Turkey's, as DK chose them: the backend writes their start in UTC.
+    const dated = accessPageFrom({ items: [{ id: 3, at: '2026-12-05T10:00:00Z', action: 'mail.threads_listed', box: 'team', details: { folder: 'open', after: '2026-12-02T21:00:00Z', before: '2026-12-04T21:00:00Z' } }] })!.items[0];
+    assert.equal(accessDetail(dated), 'Açık · başlangıç: 2026-12-03 · öncesi: 2026-12-05');
     // Text, never markup: the screen writes it as text.
     assert.equal(accessDetail(all), '“<b>x</b>” · bütün görünümler · yalnız sahipsiz');
   });

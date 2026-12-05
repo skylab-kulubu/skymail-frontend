@@ -32,6 +32,15 @@ export const AUDIT_PAGE_SIZE = 50;
 const str = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null);
 const int = (value: unknown): number | null => (typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null);
 
+/** The day in Turkey of a time the backend writes in UTC (a filter's 2026-12-03 is 2026-12-02T21:00:00Z). */
+function istanbulDay(value: unknown): string | null {
+  const text = str(value);
+  if (!text) return null;
+  const date = new Date(text);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+}
+
 const FILTER_LABEL: Readonly<Record<string, string>> = { unread: 'okunmamış', starred: 'yıldızlı', has_attachments: 'ekli' };
 const SOURCE_LABEL: Readonly<Record<string, string>> = { info: 'yalnız info@', unowned: 'yalnız sahipsiz' };
 
@@ -44,10 +53,10 @@ function filtersOf(details: Record<string, unknown>): string[] {
   if (to) out.push(`kime: ${to}`);
   const source = str(details.source);
   if (source && SOURCE_LABEL[source]) out.push(SOURCE_LABEL[source]);
-  const after = str(details.after);
-  const before = str(details.before);
-  if (after) out.push(`başlangıç: ${after.slice(0, 10)}`);
-  if (before) out.push(`öncesi: ${before.slice(0, 10)}`);
+  const after = istanbulDay(details.after);
+  const before = istanbulDay(details.before);
+  if (after) out.push(`başlangıç: ${after}`);
+  if (before) out.push(`öncesi: ${before}`);
   return out;
 }
 
