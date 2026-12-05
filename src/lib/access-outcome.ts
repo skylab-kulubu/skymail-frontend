@@ -13,8 +13,13 @@ export type Person = Readonly<{ sub: string; address: string; name?: string }>;
 export type AccessOutcome =
   | Readonly<{ kind: 'ok'; access: Access; user: ShellUser }>
   | Readonly<{ kind: 'forbidden' }>
+  /** SkyMail is open to its pilot users only (skymail-backend 403 pilot.closed, SKYMAIL_PILOT_SUBS). */
+  | Readonly<{ kind: 'pilotClosed' }>
   | Readonly<{ kind: 'unauthorized' }>
   | Readonly<{ kind: 'unavailable'; status: number }>;
+
+/** skymail-backend's pilot gate (ticket 26): SKYMAIL_PILOT_SUBS set and the caller not on it. */
+export const PILOT_CLOSED = 'pilot.closed';
 
 const ADDRESS_STATES: readonly AddressState[] = ['pending', 'active', 'released', 'available', 'removed'];
 
@@ -33,6 +38,8 @@ function ownAddress(result: BackendResult<AddressRow>): OwnAddress | null {
 export function accessOutcome(me: BackendResult<Me>, address: BackendResult<AddressRow>, tokenName?: string | null, email?: string | null): AccessOutcome {
   if (!me.ok && me.failure === 'unauthorized') return { kind: 'unauthorized' };
   if (!address.ok && address.failure === 'unauthorized') return { kind: 'unauthorized' };
+  // The pilot gate refuses every /v1 route to whoever is not on its list, role or not.
+  if ((!me.ok && me.code === PILOT_CLOSED) || (!address.ok && address.code === PILOT_CLOSED)) return { kind: 'pilotClosed' };
   if (!me.ok && me.failure !== 'forbidden') return { kind: 'unavailable', status: me.status };
   // 404: no address; 403: no role that may ask (before ticket 35). Anything else is an outage.
   if (!address.ok && address.failure === 'unavailable') return { kind: 'unavailable', status: address.status };
