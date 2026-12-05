@@ -117,9 +117,14 @@ function caller(req, res) {
   return { c, roles: ROLES.filter((role) => c.resource_access?.skymail?.roles?.includes(role)) };
 }
 
+// session.ts pilotOut: not on the pilot list; the gate answers before any route.
+const PILOT_OUT = "1f2e3d4c-5b6a-4978-8a6b-5c4d3e2f1a0b";
+const pilotClosed = (res) => send(res, 403, { "Content-Type": "application/problem+json" }, JSON.stringify({ type: "about:blank", title: "Forbidden", status: 403, code: "pilot.closed" }));
+
 function me(req, res) {
   const who = caller(req, res);
   if (!who) return;
+  if (who.c.sub === PILOT_OUT) return pilotClosed(res);
   const { c, roles } = who;
   if (roles.length === 0) {
     json(res, 403, { code: "server.forbidden", status: 403 });
@@ -131,6 +136,7 @@ function me(req, res) {
 function myAddress(req, res) {
   const who = caller(req, res);
   if (!who) return;
+  if (who.c.sub === PILOT_OUT) return pilotClosed(res);
   const row = ADDRESSES.find((a) => a.owner_sub === who.c.sub && (a.state === "active" || a.state === "pending"));
   if (row) return json(res, 200, shown(row));
   if (who.roles.includes("skymail:use")) return json(res, 404, { code: "address.not_assigned", status: 404 });

@@ -77,6 +77,15 @@ export function ForbiddenPage() {
   );
 }
 
+/** SkyMail is open to its pilot users only (403 pilot.closed): not a missing role or address. */
+export function PilotClosedPage() {
+  return (
+    <ErrorScenePage kind="forbidden" variant="B" title="SkyMail şu an deneme kullanımında" description="Açılınca giriş yapabileceksin.">
+      <SignOutButton />
+    </ErrorScenePage>
+  );
+}
+
 /** skymail-backend does not answer. */
 export function UnavailablePage({ status }: { status: number }) {
   return <ErrorScenePage kind="unavailable" status={status} variant={status === 504 ? 'B' : 'A'} href="/" />;
