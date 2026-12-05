@@ -20,7 +20,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type FormEvent } from 'react';
 import { draftAsMessage, type AnswerMode, type Draft } from '@/lib/drafts';
 import { EMPTY_QUERY, filterCount, mailHref, pageCount, type MailQuery, type TeamSource } from '@/lib/mail-query';
-import { assigneesOf, type AssignmentPlan, type AssignOutcome } from '@/lib/team-assign';
+import { assigneesOf, type Assignee, type AssignmentPlan, type AssignOutcome } from '@/lib/team-assign';
 import { AssignDialog } from './AssignDialog';
 import { actionFailureText, type ActionOutcome, type StateAction } from '@/lib/mail-state';
 import { ComposeWindow } from './ComposeWindow';
@@ -45,7 +45,7 @@ export type MailActions = Readonly<{
 export type MailboxCompose = Readonly<{ box: MailBox; fromOptions: readonly MailAddress[]; signatures: Readonly<Record<string, string>> }>;
 
 /** "Ata" in the team box (YK): the active addresses to choose from and the server action that saves the choice. */
-export type MailboxAssign = Readonly<{ addresses: readonly string[]; save: (plan: AssignmentPlan) => Promise<AssignOutcome> }>;
+export type MailboxAssign = Readonly<{ people: readonly Assignee[]; save: (plan: AssignmentPlan) => Promise<AssignOutcome> }>;
 
 /** The team box's filter of where a message came, as the toolbar offers it. */
 const SOURCE_OPTIONS = [
@@ -454,7 +454,7 @@ export function MailboxView({
           open
           onOpenChange={setAssigning}
           messages={conversation.messages}
-          addresses={assign.addresses}
+          people={assign.people}
           onSave={async (plan) => {
             const outcome = await assign.save(plan);
             startTransition(() => router.refresh());

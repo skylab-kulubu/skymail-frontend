@@ -3,7 +3,7 @@ import { cache } from 'react';
 import type { MailMessage, MailView, MessageSummary } from '@/components/mail/types';
 import { initiallyExpanded } from '@/components/mail/thread-state';
 import { can, type MailScope } from '@/lib/access';
-import { addressRecordsFrom, type AddressRecord } from '@/lib/address-admin';
+import { addressRecordsFrom, exchangeModeFrom, reassignmentsFrom, type AddressRecord, type ExchangeMode, type OpenReassignment } from '@/lib/address-admin';
 import { pageAccess } from '@/lib/access-server';
 import { callBackend, type BackendFailure } from '@/lib/api/backend';
 import {
@@ -20,6 +20,7 @@ import { draftFrom, draftListFrom, draftSummary, type Draft } from '@/lib/drafts
 import { backendDraftsPath, backendListPath, PAGE_SIZE, type MailQuery } from '@/lib/mail-query';
 import { backendUrl } from '@/lib/runtime-config';
 import { signatureHtml, signaturesByAddress } from '@/lib/signatures';
+import { assigneesFrom, type Assignee } from '@/lib/team-assign';
 
 /**
  * The mail views from skymail-backend: "Benim postalarım" (ticket 14) under
@@ -167,18 +168,26 @@ export const loadTeamCounts = cache(async (): Promise<BackendCounts | null> => {
 
 /**
  * Whom a message of the team box may be given to (Ata): the active club
- * addresses (GET /v1/addresses?state=active), by address. YK only; empty
- * when they cannot be read.
+ * addresses with their owners' names (GET /v1/addresses?state=active). YK
+ * only; empty when they cannot be read.
  */
-export async function loadAssignable(): Promise<string[]> {
+export async function loadAssignable(): Promise<Assignee[]> {
   const access = await pageAccess();
   if (!access || !can(access, 'teamWrite')) return [];
   const result = await call<unknown>('/v1/addresses?state=active');
-  if (!result.ok || !Array.isArray(result.data)) return [];
-  return result.data
-    .filter((row): row is { address: string; state: string } => Boolean(row) && typeof row.address === 'string' && row.state === 'active')
-    .map((row) => row.address)
-    .sort((a, b) => a.localeCompare(b, 'tr'));
+  return result.ok ? assigneesFrom(result.data) : [];
+}
+
+/**
+ * The open reassignments (GET /v1/team/reassignments?state=open) for
+ * "Adresler": the leavers' mail given to successors, so each can be taken
+ * back later too. YK and DK (DK reads); null when they cannot be read.
+ */
+export async function loadOpenReassignments(): Promise<OpenReassignment[] | null> {
+  const access = await pageAccess();
+  if (!access || !can(access, 'addresses')) return null;
+  const result = await call<unknown>('/v1/team/reassignments?state=open&limit=100');
+  return result.ok ? reassignmentsFrom(result.data) : null;
 }
 
 /** Every club address (GET /v1/addresses) for "Adresler"; null when they cannot be read or the caller is not YK. */
@@ -187,6 +196,14 @@ export async function loadAddresses(): Promise<AddressRecord[] | null> {
   if (!access || !can(access, 'addresses')) return null;
   const result = await call<unknown>('/v1/addresses');
   return result.ok ? addressRecordsFrom(result.data) : null;
+}
+
+/** How the aliases reach Exchange (exchange_mode of GET /v1/addresses/exchange-plan) for "Adresler"; manual when it cannot be read. */
+export async function loadExchangeMode(): Promise<ExchangeMode> {
+  const access = await pageAccess();
+  if (!access || !can(access, 'addresses')) return 'manual';
+  const result = await call<unknown>('/v1/addresses/exchange-plan');
+  return exchangeModeFrom(result.ok ? result.data : null);
 }
 
 export function isFailure<T extends object>(value: T | Failure): value is Failure {
