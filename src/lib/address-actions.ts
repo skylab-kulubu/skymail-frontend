@@ -105,6 +105,17 @@ export async function searchMembers(q: string): Promise<MemberSearchOutcome> {
   return { ok: true, members: membersFrom(result.data) };
 }
 
+/**
+ * YK without an address, for "Adres ver" before anything is typed (GET
+ * /v1/members/yk; YK's alone): the ones who may be given one and hold none.
+ */
+export async function ykWithoutAddress(): Promise<MemberSearchOutcome> {
+  if (!(await writes())) return FORBIDDEN;
+  const result = await call<unknown>('/v1/members/yk');
+  if (!result.ok) return outcomeOf(result) as Failed;
+  return { ok: true, members: membersFrom(result.data).filter((m) => !m.address) };
+}
+
 export type SuggestOutcome = Readonly<{ ok: true; suggestions: Suggestion[] }> | Failed;
 
 /** The addresses a name gives and whether each is free for the person (POST /v1/addresses/suggestions). */

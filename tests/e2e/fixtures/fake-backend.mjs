@@ -10,7 +10,8 @@
 //    changes them ("Adresler", fake-addresses below): confirm-exchange,
 //    DELETE (pending), release, release-question, request-removal,
 //    confirm-removed, POST /v1/addresses (given back, or a new one given:
-//    "Adres ver", with GET /v1/members and POST /v1/addresses/suggestions),
+//    "Adres ver", with GET /v1/members, GET /v1/members/yk and
+//    POST /v1/addresses/suggestions),
 //    exchange-plan, exchange-retry (auto mode's failed command), and
 //    POST /v1/team/reassign, …/{id}/revoke and GET /v1/team/reassignments
 //    (YK and DK; REASSIGNMENTS). The rows marked `e2eOnly` are
@@ -78,6 +79,13 @@ const MEMBERS = [
   { sub: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", given_name: "Gülşen", family_name: "Öztürk", in_yk: false, school_email: "g***@std.yildiz.edu.tr" },
   { sub: "8b7c6d5e-4f3a-4b2c-9d1e-0f9a8b7c6d5e", given_name: "Gülay", family_name: "Şahin", in_yk: true, school_email: null },
   { sub: "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12", given_name: "Ayşe", family_name: "Yılmaz", in_yk: true, school_email: "a***@std.yildiz.edu.tr" },
+];
+// Who core has in YK (GET /v1/members/yk, as skymail-backend answers it):
+// the ones who may be given an address; those holding one are left out.
+const YK_MEMBERS = [
+  { sub: "8b7c6d5e-4f3a-4b2c-9d1e-0f9a8b7c6d5e", given_name: "Gülay", family_name: "Şahin" },
+  { sub: "7e6d5c4b-3a2f-4e1d-8c0b-9a8f7e6d5c4b", given_name: "Bora", family_name: "Yıldız" },
+  { sub: "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12", given_name: "Ayşe", family_name: "Yılmaz" },
 ];
 const TR = { ç: "c", ğ: "g", ı: "i", ö: "o", ş: "s", ü: "u" };
 /** A name's words as skymail-backend folds them (Turkish letters to ASCII). */
@@ -312,6 +320,24 @@ function members(req, res, url) {
   );
 }
 
+/** GET /v1/members/yk: YK without a pending or active address, for "Adres ver" (YK's alone). */
+function ykWithoutAddress(req, res) {
+  const who = caller(req, res);
+  if (!who) return;
+  if (!who.roles.includes("skymail:manage")) {
+    log.denied.push({ sub: who.c.sub, method: req.method, path: "/v1/members/yk" });
+    return json(res, 403, { code: "server.forbidden", status: 403 });
+  }
+  const held = (sub) => ADDRESSES.some((a) => a.owner_sub === sub && (a.state === "active" || a.state === "pending"));
+  json(
+    res,
+    200,
+    YK_MEMBERS.filter((m) => !held(m.sub))
+      .map((m) => ({ ...m, name: `${m.given_name} ${m.family_name}`, in_yk: true, school_email: null, address: null, address_state: null }))
+      .sort((a, b) => a.family_name.localeCompare(b.family_name, "tr")),
+  );
+}
+
 /** /v1/me/… for the holder of an active address; /v1/people/… for DK. */
 function mail(req, res, url) {
   const who = caller(req, res);
@@ -390,6 +416,7 @@ createServer((req, res) => {
   if (req.method === "GET" && req.url === "/v1/me/address") return myAddress(req, res);
   if (req.method === "GET" && url.pathname === "/v1/addresses") return addresses(req, res, url);
   if (req.method === "GET" && url.pathname === "/v1/members") return members(req, res, url);
+  if (req.method === "GET" && url.pathname === "/v1/members/yk") return ykWithoutAddress(req, res);
   if (url.pathname.startsWith("/v1/addresses") || url.pathname.startsWith("/v1/team/reassign")) return addressChange(req, res, url);
   if (req.method === "POST" && req.url === "/realms/e2e/protocol/openid-connect/token") return token(req, res);
   if (req.method === "POST" && req.url === "/realms/e2e/protocol/openid-connect/logout") return logout(req, res);
