@@ -3,6 +3,9 @@
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
+/** How long the bar stays at most when the address never changes. */
+const PENDING_MAX_MS = 8_000;
+
 /** A click that leaves for another page of this site, as Next's Link follows it. */
 function leavesForPage(event: MouseEvent): boolean {
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
@@ -32,6 +35,12 @@ export function NavigationPending() {
   }, []);
   // The new page is on screen.
   useEffect(() => setPending(false), [pathname, search]);
+  // A link the server sends back to the same address (/ redirects to the box on screen) changes nothing: the bar goes anyway.
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setTimeout(() => setPending(false), PENDING_MAX_MS);
+    return () => clearTimeout(timer);
+  }, [pending]);
   if (!pending) return null;
   return (
     <div role="progressbar" aria-label="Sayfa yükleniyor" className="fixed inset-x-0 top-0 z-50 h-0.5 overflow-hidden bg-primary/20">
