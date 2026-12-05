@@ -13,7 +13,7 @@ const nobody = accessOf({ roles: [], address: null });
 
 describe('the capability list', () => {
   it('gives YK with an address everything but Kişiler', () => {
-    assert.deepEqual(yk.capabilities, ['ownMail', 'teamRead', 'teamWrite', 'addresses', 'addressWrite', 'compose', 'settings']);
+    assert.deepEqual(yk.capabilities, ['ownMail', 'teamRead', 'teamWrite', 'addresses', 'addressWrite', 'audit', 'compose', 'settings']);
   });
 
   it('opens "Benim postalarım" by the active address, not by skymail:use', () => {
@@ -36,7 +36,7 @@ describe('the capability list', () => {
   });
 
   it('gives DK reading only: the team box, Kişiler and Adresler', () => {
-    assert.deepEqual(dk.capabilities, ['teamRead', 'people', 'addresses']);
+    assert.deepEqual(dk.capabilities, ['teamRead', 'people', 'addresses', 'audit']);
     assert.equal(can(dk, 'addressWrite'), false);
     assert.equal(canWrite(dk, { kind: 'team' }), false);
     assert.equal(canWrite(dk, { kind: 'person', sub: 'x' }), false);
