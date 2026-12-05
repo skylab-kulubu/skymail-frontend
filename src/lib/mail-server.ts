@@ -3,7 +3,7 @@ import { cache } from 'react';
 import type { MailMessage, MailView, MessageSummary } from '@/components/mail/types';
 import { initiallyExpanded } from '@/components/mail/thread-state';
 import { can, type MailScope } from '@/lib/access';
-import { addressRecordsFrom, reassignmentsFrom, type AddressRecord, type OpenReassignment } from '@/lib/address-admin';
+import { addressRecordsFrom, exchangeModeFrom, reassignmentsFrom, type AddressRecord, type ExchangeMode, type OpenReassignment } from '@/lib/address-admin';
 import { pageAccess } from '@/lib/access-server';
 import { callBackend, type BackendFailure } from '@/lib/api/backend';
 import {
@@ -196,6 +196,14 @@ export async function loadAddresses(): Promise<AddressRecord[] | null> {
   if (!access || !can(access, 'addresses')) return null;
   const result = await call<unknown>('/v1/addresses');
   return result.ok ? addressRecordsFrom(result.data) : null;
+}
+
+/** How the aliases reach Exchange (exchange_mode of GET /v1/addresses/exchange-plan) for "Adresler"; manual when it cannot be read. */
+export async function loadExchangeMode(): Promise<ExchangeMode> {
+  const access = await pageAccess();
+  if (!access || !can(access, 'addresses')) return 'manual';
+  const result = await call<unknown>('/v1/addresses/exchange-plan');
+  return exchangeModeFrom(result.ok ? result.data : null);
 }
 
 export function isFailure<T extends object>(value: T | Failure): value is Failure {

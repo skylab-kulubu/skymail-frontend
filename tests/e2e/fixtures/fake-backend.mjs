@@ -158,6 +158,9 @@ function addressChange(req, res, url) {
     if (!yk && !who.roles.includes("skymail:read")) return json(res, 403, { code: "server.forbidden", status: 403 });
     return json(res, 200, {
       mailbox: "info@yildizskylab.com",
+      // The rows carry auto mode's commands; ykFirst (no address yet) is auto
+      // with none, which the mode must not be guessed from.
+      exchange_mode: "auto",
       generated_at: "2026-12-04T09:00:00Z",
       add: ADDRESSES.filter((a) => a.state === "pending").map(({ address, owner_sub, assigned_at }) => ({ address, owner_sub, assigned_at })),
       remove: ADDRESSES.filter((a) => a.removal_requested_at && !a.removed_at && a.state !== "removed").map(({ address, state, removal_requested_at }) => ({ address, state, removal_requested_at })),

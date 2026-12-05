@@ -107,14 +107,16 @@ export function addressRecordsFrom(data: unknown): AddressRecord[] {
   return out.sort((a, b) => a.address.localeCompare(b.address, 'tr'));
 }
 
+/** How the aliases reach Exchange (EXCHANGE_ALIAS_MODE): by hand from the plan, or by the Exchange worker. */
+export type ExchangeMode = 'manual' | 'auto';
+
 /**
- * Whether the Exchange worker takes the aliases on and off
- * (EXCHANGE_ALIAS_MODE=auto): skymail-backend gives a row its last command
- * only in that mode, so a single row with one says so. With none (manual,
- * or auto before its first command) YK is told the manual way.
+ * The mode as skymail-backend says it (GET /v1/addresses/exchange-plan,
+ * exchange_mode). Anything else, or a plan that could not be read, is
+ * manual: the backend's default.
  */
-export function exchangeAuto(records: readonly AddressRecord[]): boolean {
-  return records.some((record) => record.exchange !== null);
+export function exchangeModeFrom(plan: unknown): ExchangeMode {
+  return plan !== null && typeof plan === 'object' && (plan as { exchange_mode?: unknown }).exchange_mode === 'auto' ? 'auto' : 'manual';
 }
 
 /** What asking an alias off Exchange does, as the confirmation says it: a line of the plan YK works from, or a command to the Exchange worker. */
