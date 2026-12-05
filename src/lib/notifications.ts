@@ -9,7 +9,7 @@ export type NotificationMode = 'daily' | 'instant' | 'off';
 
 /** The choices in the order Ayarlar lists them; daily is the default. */
 export const NOTIFICATION_MODES: readonly { mode: NotificationMode; label: string; description?: string }[] = [
-  { mode: 'daily', label: 'Günde bir özet', description: "Her sabah 08.00'de, okunmamış posta varsa." },
+  { mode: 'daily', label: 'Günde bir özet', description: "Her sabah 08.00'de, yeni okunmamış posta varsa." },
   { mode: 'instant', label: 'Anlık', description: 'Yeni posta gelince, en çok 10 dakikada bir.' },
   { mode: 'off', label: 'Kapalı' },
 ];
