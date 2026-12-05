@@ -52,7 +52,7 @@ Hazır imaj GHCR'de ve herkese açık (giriş gerekmez): `ghcr.io/skylab-kulubu/
 | Etiket | Ne |
 |---|---|
 | `vX.Y.Z` | bir yayın; değişmez (main'de bir kez derlenen imaja eklenir, yeniden derlenmez). İlk yayından sonra görünür |
-| `vX.Y`, `vX`, `latest` | o dizideki son yayın / son kararlı yayın |
+| `vX.Y`, `vX`, `latest` | o dizideki son yayın / son kararlı yayın. İlk `vX.Y.Z` yayınından önce `latest`, main'in ADR 0103 geçişinden önceki son imajında durur ve ilerlemez; o zamana dek `sandbox` ya da `sha-<7>` kullanılır |
 | `sha-<7>` | tek bir commit'in imajı |
 | `sandbox` | main'in son hali (her main push'unda); dış kurulum için değil |
 | `production` | platformun production'ında koşan; dış kurulum için değil |
@@ -130,7 +130,7 @@ docker run --rm -p 127.0.0.1:3000:3000 \
   -e KEYCLOAK_ISSUER=https://keycloak.example.com/realms/ornek \
   -e KEYCLOAK_CLIENT_SECRET=istemci-sirri \
   -e API_URL=http://skymail-backend.example.internal:3000 \
-  ghcr.io/skylab-kulubu/skymail-frontend:latest   # son yayın; belirli bir sürüm için :vX.Y.Z
+  ghcr.io/skylab-kulubu/skymail-frontend:latest   # son yayın; belirli sürüm için :vX.Y.Z (ilk yayına dek: :sandbox)
 ```
 
 **Zorunlu ortam değişkenleri** (eksikse production süreci açılmaz ve hangisinin eksik olduğunu yazar; tam liste "[Ortam değişkenleri](#ortam-değişkenleri)"nde):
