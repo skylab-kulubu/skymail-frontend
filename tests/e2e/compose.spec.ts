@@ -339,6 +339,18 @@ test("a send that went out from another address is warned of, and stays warned o
   await expect(page.getByText("Bir gönderin beklenen adresten çıkmadı.")).toBeVisible();
 });
 
+test("YK without an address is warned of a send as info@ that went out from another address", async ({ page, signIn }) => {
+  await signIn("ykFirst");
+  await page.goto("/compose");
+  await expect(page.getByText("SKY LAB <info@yildizskylab.com>")).toBeVisible();
+  await expect(page.getByText("Bir gönderin beklenen adresten çıkmadı.")).toHaveCount(0);
+  await write(page, { to: "ece@ornek-sirket.com", subject: "e2e: adres ekip", text: "Deneme" });
+  await sendButton(page).click();
+  await expect(outcome(page)).toHaveText("İleti beklenen adresten çıkmadı. Gönderilmiş’teki kopyasına bak.");
+  await page.goto("/compose");
+  await expect(page.getByText("Bir gönderin beklenen adresten çıkmadı.")).toBeVisible();
+});
+
 test("only this site's own pages write, and only to the paths the window uses", async ({ page, signIn }) => {
   await signIn("yk");
   const message = JSON.stringify({ from: "ayse.yilmaz@yildizskylab.com", to: [{ address: "ece@ornek-sirket.com" }], cc: [], bcc: [], subject: "e2e: başka site", body: { content_type: "text", content: "x" } });
