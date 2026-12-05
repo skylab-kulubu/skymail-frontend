@@ -195,7 +195,7 @@ export function GiveAddressDialog({
               ) : yk === 'failed' ? (
                 <p className="text-xs text-muted-foreground">Liste okunamadı; adla arayabilirsin.</p>
               ) : ykList.length === 0 ? (
-                <p className="text-xs text-muted-foreground">Hepsinin adresi var.</p>
+                <p className="text-xs text-muted-foreground">Adresi olmayan YK üyesi yok.</p>
               ) : (
                 <ul className="flex flex-wrap gap-1.5">
                   {ykList.map((m) => (
