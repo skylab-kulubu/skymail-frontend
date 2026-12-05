@@ -1,6 +1,6 @@
 'use client';
 
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, Radio, RadioGroup, SaveStatus, type SaveState } from '@skylab-kulubu/skylcn-ui';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle, Radio, RadioGroup, SaveStatus, type SaveState } from '@skylab-kulubu/skylcn-ui';
 import { useId, useState } from 'react';
 import { NOTIFICATION_MODES, isNotificationMode, notificationFailureText, type NotificationMode, type NotificationOutcome } from '@/lib/notifications';
 
@@ -56,16 +56,15 @@ export function NotificationPreference({ initialMode, teamDigest = false, save }
           </CardDescription>
         </div>
       </CardHeader>
-      <CardContent>
+      <CardContent className="flex flex-col gap-3">
         <RadioGroup aria-labelledby={`${id}-title`} value={mode} onValueChange={(value) => void choose(value)} disabled={state === 'saving'} className="flex flex-col gap-3">
           {NOTIFICATION_MODES.map((option) => (
             <Radio key={option.mode} value={option.mode} label={option.label} description={option.description} />
           ))}
         </RadioGroup>
+        {/* Said under the choices only once something was saved: no empty strip while idle. */}
+        {state !== 'idle' ? <SaveStatus state={state} error={error} /> : null}
       </CardContent>
-      <CardFooter>
-        <SaveStatus state={state} error={error} />
-      </CardFooter>
     </Card>
   );
 }
