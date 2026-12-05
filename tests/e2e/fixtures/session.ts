@@ -14,11 +14,14 @@ import { E2E_AUTH_SECRET, E2E_BASE_URL } from "./env";
 /**
  * The people of the browser tests. Their club addresses are the fake
  * backend's (fake-backend.mjs ADDRESSES): yk, member and dkHolder hold one,
- * waiting has one still pending, ykNoAddress and outsider have none.
+ * waiting has one still pending, ykNoAddress and outsider have none; ykFirst
+ * is listed no address at all.
  */
 export const PROFILES = {
   yk: { sub: "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12", name: "Ayşe Yılmaz", roles: ["skymail:use", "skymail:manage"] },
   ykNoAddress: { sub: "2b7e4a90-1c3d-4e5f-8a6b-9c0d1e2f3a4b", name: "Mert Kaya", roles: ["skymail:use", "skymail:manage"] },
+  // YK of a SkyMail that has given no address yet: the fake backend lists none to them ("Henüz adres yok").
+  ykFirst: { sub: "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a", name: "Ece Demir", roles: ["skymail:use", "skymail:manage"] },
   dk: { sub: "6f3b8d21-9a4c-4e7f-b2d0-3c8e5a1f7b64", name: "Zeynep Arslan", roles: ["skymail:read"] },
   // DK with an active address of their own (kagan.kivanc@): writes from it alone (ticket 24).
   dkHolder: { sub: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", name: "Kağan Kıvanç", roles: ["skymail:read"] },

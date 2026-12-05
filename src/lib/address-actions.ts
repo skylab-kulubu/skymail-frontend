@@ -12,6 +12,7 @@ import { pageAccess } from '@/lib/access-server';
 import { callBackend, type BackendResult } from '@/lib/api/backend';
 import { sessionToken } from '@/lib/auth/server-token';
 import { isClubAddress, isSub, type AddressAction, type AddressOutcome } from '@/lib/address-admin';
+import { memberQueryOk, membersFrom, suggestionsFrom, type MemberChoice, type Suggestion } from '@/lib/address-give';
 import { backendUrl } from '@/lib/runtime-config';
 
 async function call<T>(path: string, body?: unknown, method?: 'POST' | 'DELETE') {
@@ -33,8 +34,8 @@ async function writes(): Promise<boolean> {
   return access !== null && can(access, 'addressWrite');
 }
 
-/** One change of a row (src/lib/address-admin.ts addressActions), but the reassignment. */
-export async function changeAddress(action: Exclude<AddressAction, 'reassign'>, address: string, ownerSub?: string): Promise<AddressOutcome> {
+/** One change of a row (src/lib/address-admin.ts addressActions), but the reassignment and taking one back. */
+export async function changeAddress(action: Exclude<AddressAction, 'reassign' | 'revokeReassignment'>, address: string, ownerSub?: string): Promise<AddressOutcome> {
   if (!isClubAddress(address)) return BAD;
   if (!(await writes())) return FORBIDDEN;
   const path = `/v1/addresses/${encodeURIComponent(address)}`;
@@ -54,6 +55,8 @@ export async function changeAddress(action: Exclude<AddressAction, 'reassign'>, 
       return outcomeOf(await call(`${path}/request-removal`, {}));
     case 'confirmRemoved':
       return outcomeOf(await call(`${path}/confirm-removed`, {}));
+    case 'retryExchange':
+      return outcomeOf(await call(`${path}/exchange-retry`, {}));
     default:
       return BAD;
   }
@@ -86,4 +89,40 @@ export async function exchangePlan(): Promise<PlanOutcome> {
   const result = await call<unknown>('/v1/addresses/exchange-plan');
   if (!result.ok) return outcomeOf(result) as Extract<AddressOutcome, { ok: false }>;
   return { ok: true, plan: `${JSON.stringify(result.data, null, 2)}\n` };
+}
+
+type Failed = Extract<AddressOutcome, { ok: false }>;
+
+export type MemberSearchOutcome = Readonly<{ ok: true; members: MemberChoice[] }> | Failed;
+
+/** Members by name, for "Adres ver" (GET /v1/members?q=; YK's alone). */
+export async function searchMembers(q: string): Promise<MemberSearchOutcome> {
+  const text = typeof q === 'string' ? q.trim() : '';
+  if (!memberQueryOk(text)) return { ok: false, status: 400, code: 'members.bad_query' };
+  if (!(await writes())) return FORBIDDEN;
+  const result = await call<unknown>(`/v1/members?${new URLSearchParams({ q: text, limit: '10' })}`);
+  if (!result.ok) return outcomeOf(result) as Failed;
+  return { ok: true, members: membersFrom(result.data) };
+}
+
+export type SuggestOutcome = Readonly<{ ok: true; suggestions: Suggestion[] }> | Failed;
+
+/** The addresses a name gives and whether each is free for the person (POST /v1/addresses/suggestions). */
+export async function suggestAddresses(givenName: string, familyName: string, ownerSub: string): Promise<SuggestOutcome> {
+  if (typeof givenName !== 'string' || typeof familyName !== 'string' || givenName.length > 200 || familyName.length > 200 || !isSub(ownerSub)) return BAD as Failed;
+  if (!(await writes())) return FORBIDDEN;
+  const result = await call<unknown>('/v1/addresses/suggestions', { given_name: givenName, family_name: familyName, owner_sub: ownerSub });
+  if (!result.ok) return outcomeOf(result) as Failed;
+  return { ok: true, suggestions: suggestionsFrom(result.data) };
+}
+
+export type GiveOutcome = Readonly<{ ok: true; address: string; state: string }> | Failed;
+
+/** Gives a Member a club address (POST /v1/addresses): pending until the alias is in Exchange. */
+export async function giveAddress(address: string, ownerSub: string): Promise<GiveOutcome> {
+  if (!isClubAddress(address) || !isSub(ownerSub)) return BAD as Failed;
+  if (!(await writes())) return FORBIDDEN;
+  const result = await call<{ address?: unknown; state?: unknown }>('/v1/addresses', { address, owner_sub: ownerSub });
+  if (!result.ok) return outcomeOf(result) as Failed;
+  return { ok: true, address, state: typeof result.data?.state === 'string' ? result.data.state : 'pending' };
 }
