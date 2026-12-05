@@ -67,7 +67,7 @@ export function AssignDialog({ open, onOpenChange, messages, people, onSave }: A
             </Notice>
           ) : null}
           <Field label="Kişiler">
-            <MultiSelect items={items} value={chosen} onValueChange={choose} placeholder="Ad ya da adres" emptyText="Etkin adres yok." aria-label="Kişiler" />
+            <MultiSelect items={items} value={chosen} onValueChange={choose} placeholder="Ad ya da adres" emptyText={people === null ? "Liste okunamadı." : "Etkin adres yok."} aria-label="Kişiler" />
           </Field>
           {failure ? (
             <Notice tone="warning" role="alert">
