@@ -16,6 +16,8 @@
 //    (YK and DK; REASSIGNMENTS). The rows marked `e2eOnly` are
 //    Adresler's to change: GET /v1/people leaves them out, so DK's Kişiler
 //    list stays the same while those tests run.
+//  - GET /v1/audit/mail-access: DK's reading of others' mail (MAIL_ACCESS),
+//    for YK and DK.
 //  - "info@ / Sahipsiz" (fake-team.mjs): /v1/team/… for YK, read-only for DK.
 //    Every write refused under /v1/team and Adresler is written down in
 //    __log's denied before its 403.
@@ -312,6 +314,26 @@ function members(req, res, url) {
   );
 }
 
+// DK's reading of others' mail (GET /v1/audit/mail-access), newest first.
+const MAIL_ACCESS = [
+  { id: 14, at: "2026-12-05T11:42:00Z", actor_sub: "6f3b8d21-9a4c-4e7f-b2d0-3c8e5a1f7b64", actor_name: "Zeynep Arslan", action: "mail.attachment_opened", box: "person", person_sub: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", person_name: "Kağan Kıvanç", message_id: 1002, details: { attachment: "AAMkAD-sunum" } },
+  { id: 13, at: "2026-12-05T11:41:00Z", actor_sub: "6f3b8d21-9a4c-4e7f-b2d0-3c8e5a1f7b64", actor_name: "Zeynep Arslan", action: "mail.message_opened", box: "person", person_sub: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", person_name: "Kağan Kıvanç", message_id: 1002, details: {} },
+  { id: 12, at: "2026-12-05T11:40:00Z", actor_sub: "6f3b8d21-9a4c-4e7f-b2d0-3c8e5a1f7b64", actor_name: "Zeynep Arslan", action: "mail.searched", box: "person", person_sub: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", person_name: "Kağan Kıvanç", details: { q: "sponsor", folder: "all", page: 1, page_size: 50, has_attachments: true } },
+  { id: 11, at: "2026-12-05T09:15:00Z", actor_sub: "6f3b8d21-9a4c-4e7f-b2d0-3c8e5a1f7b64", actor_name: "Zeynep Arslan", action: "mail.threads_listed", box: "team", details: { folder: "open", page: 1, page_size: 50 } },
+  { id: 10, at: "2026-12-04T16:05:00Z", actor_sub: "5f4e3d2c-1b0a-4f9e-8d7c-6b5a4f3e2d1c", action: "mail.thread_opened", box: "person", person_sub: "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12", person_name: "Ayşe Yılmaz", thread_id: 101, details: {} },
+];
+
+/** GET /v1/audit/mail-access: YK and DK read it. */
+function mailAccess(req, res, url) {
+  const who = caller(req, res);
+  if (!who) return;
+  if (!who.roles.includes("skymail:manage") && !who.roles.includes("skymail:read")) return json(res, 403, { code: "server.forbidden", status: 403 });
+  const page = Number(url.searchParams.get("page") ?? "1");
+  const size = Number(url.searchParams.get("page_size") ?? "50");
+  const items = MAIL_ACCESS.slice((page - 1) * size, page * size);
+  json(res, 200, { items, page, page_size: size, has_more: MAIL_ACCESS.length > page * size });
+}
+
 /** /v1/me/… for the holder of an active address; /v1/people/… for DK. */
 function mail(req, res, url) {
   const who = caller(req, res);
@@ -390,6 +412,7 @@ createServer((req, res) => {
   if (req.method === "GET" && req.url === "/v1/me/address") return myAddress(req, res);
   if (req.method === "GET" && url.pathname === "/v1/addresses") return addresses(req, res, url);
   if (req.method === "GET" && url.pathname === "/v1/members") return members(req, res, url);
+  if (req.method === "GET" && url.pathname === "/v1/audit/mail-access") return mailAccess(req, res, url);
   if (url.pathname.startsWith("/v1/addresses") || url.pathname.startsWith("/v1/team/reassign")) return addressChange(req, res, url);
   if (req.method === "POST" && req.url === "/realms/e2e/protocol/openid-connect/token") return token(req, res);
   if (req.method === "POST" && req.url === "/realms/e2e/protocol/openid-connect/logout") return logout(req, res);
