@@ -10,8 +10,8 @@ export type AssignDialogProps = Readonly<{
   onOpenChange: (open: boolean) => void;
   /** The open conversation, oldest first. */
   messages: readonly MailMessage[];
-  /** The active club addresses it may be given to, with their owners' names. */
-  people: readonly Assignee[];
+  /** The active club addresses it may be given to, with their owners' names; null when they could not be read. */
+  people: readonly Assignee[] | null;
   onSave: (plan: AssignmentPlan) => Promise<AssignOutcome>;
 }>;
 
@@ -31,7 +31,7 @@ export function AssignDialog({ open, onOpenChange, messages, people, onSave }: A
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const chosen = [...current.filter((address) => !removed.includes(address)), ...added.filter((address) => !current.includes(address))];
-  const items = assigneeItems(people, current);
+  const items = assigneeItems(people ?? [], current);
   const plan = assignmentPlan(messages, chosen);
   const unchanged = plan.add === null && plan.remove.length === 0;
 
@@ -61,6 +61,11 @@ export function AssignDialog({ open, onOpenChange, messages, people, onSave }: A
           <DialogDescription>İleti seçilen kişilerin postalarına da düşer.</DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-3">
+          {people === null ? (
+            <Notice tone="warning" role="alert">
+              Etkin adresler okunamadı. Pencereyi kapatıp yeniden aç.
+            </Notice>
+          ) : null}
           <Field label="Kişiler">
             <MultiSelect items={items} value={chosen} onValueChange={choose} placeholder="Ad ya da adres" emptyText="Etkin adres yok." aria-label="Kişiler" />
           </Field>

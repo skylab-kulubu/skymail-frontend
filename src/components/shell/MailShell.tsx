@@ -29,6 +29,7 @@ import { can, type Access } from '@/lib/access';
 import type { Person, ShellUser } from '@/lib/access-outcome';
 import { locate, searchPath, viewHref, type MailLocation } from '@/lib/mail-routes';
 import { isReadOnlyPlace, locationTitle, personLabel } from './shell-labels';
+import { OfflineNotice } from './OfflineNotice';
 import { UserMenu } from './UserMenu';
 
 type ShellProps = Readonly<{
@@ -165,6 +166,7 @@ export function MailShell({ access, user, people, accountUrl, counts = null, tea
         {composes ? <ComposeLink /> : null}
         {account}
       </AppShellActions>
+      <OfflineNotice />
       {children}
     </AppShell>
   );
