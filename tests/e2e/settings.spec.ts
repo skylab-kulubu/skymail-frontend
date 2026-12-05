@@ -70,7 +70,7 @@ test("YK without an address has no notice to choose; a signature that cannot be 
   await page.goto("/settings");
   await expect(page.getByRole("heading", { name: "Ayarlar" })).toBeVisible();
   await expect(page.getByRole("radiogroup", { name: "Yeni posta bildirimi" })).toHaveCount(0);
-  await expect(page.getByRole("alert")).toContainText("info@ imzası okunamadı");
+  await expect(page.getByRole("alert").filter({ hasText: "info@ imzası okunamadı" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "info@ imzası" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Kaydet" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Yeniden dene" })).toBeVisible();
