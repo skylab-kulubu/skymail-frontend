@@ -7,7 +7,7 @@ import {
   addressRecordsFrom,
   addressSummary,
   ERASED_OWNER,
-  exchangeAuto,
+  exchangeModeFrom,
   filterAddresses,
   exchangeText,
   isClubAddress,
@@ -142,12 +142,12 @@ describe('Adresler', () => {
     assert.equal(addressFailureText({ ok: false, status: 409, code: 'address.exchange_in_progress' }), 'Adresin Exchange komutu yolda; sonucunu bekle.');
   });
 
-  it('knows the Exchange worker is on from any row that carries a command', () => {
-    // skymail-backend fills exchange only with EXCHANGE_ALIAS_MODE=auto.
-    assert.equal(exchangeAuto(records), false);
-    assert.equal(exchangeAuto([]), false);
-    const done = addressRecordsFrom([...rows, { address: 'tamam@yildizskylab.com', owner_sub: A, state: 'active', exchange: { state: 'succeeded', reason: null } }]);
-    assert.equal(exchangeAuto(done), true);
+  it('reads the Exchange mode from the plan, not from the rows', () => {
+    // skymail-backend says it (exchange_mode): auto before the first command too.
+    assert.equal(exchangeModeFrom({ mailbox: 'info@yildizskylab.com', exchange_mode: 'auto', add: [], remove: [] }), 'auto');
+    assert.equal(exchangeModeFrom({ exchange_mode: 'manual' }), 'manual');
+    // Unknown, missing, or the plan could not be read: the backend's default.
+    for (const plan of [{ exchange_mode: 'AUTO' }, { exchange_mode: true }, {}, null, undefined, 'auto', []]) assert.equal(exchangeModeFrom(plan), 'manual');
     // Asking an alias off: a plan line by hand, a command to the worker in auto mode.
     assert.equal(removalText(false), 'Adres Exchange planına kaldırılacak olarak yazılır.');
     assert.equal(removalText(true), 'Kaldırma isteği Exchange işçisine gönderilir.');

@@ -36,7 +36,6 @@ import {
   addressFailureText,
   addressSummary,
   ERASED_OWNER,
-  exchangeAuto,
   exchangeText,
   filterAddresses,
   planFileName,
@@ -50,6 +49,7 @@ import {
   type AddressFilter,
   type AddressOutcome,
   type AddressRecord,
+  type ExchangeMode,
   type OpenReassignment,
 } from '@/lib/address-admin';
 import { GiveAddressDialog } from './GiveAddressDialog';
@@ -59,6 +59,8 @@ export type AddressesScreenProps = Readonly<{
   records: readonly AddressRecord[] | null;
   /** GET /v1/team/reassignments?state=open: the leavers' mail given to successors; null when it could not be read. */
   reassignments: readonly OpenReassignment[] | null;
+  /** How the aliases reach Exchange, as skymail-backend says it (exchange_mode of the Exchange plan): the removal's wording follows it. */
+  exchangeMode: ExchangeMode;
   /** YK changes the addresses; DK reads the same screen without a single write control (Yusuf, 2026-12-04). */
   writable: boolean;
 }>;
@@ -120,7 +122,7 @@ const named = (record: AddressRecord) => (record.ownerName ? `${record.ownerName
  * adresi ver"). YK changes it; DK reads the
  * whole screen with no write control (Yusuf, 2026-12-04).
  */
-export function AddressesScreen({ records, reassignments, writable }: AddressesScreenProps) {
+export function AddressesScreen({ records, reassignments, exchangeMode, writable }: AddressesScreenProps) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [filter, setFilter] = useState<AddressFilter>('all');
@@ -138,7 +140,7 @@ export function AddressesScreen({ records, reassignments, writable }: AddressesS
   const all = useMemo(() => records ?? [], [records]);
   const handedOver = useMemo(() => reassignmentsByAddress(all, reassignments ?? []), [all, reassignments]);
   const summary = addressSummary(all);
-  const auto = exchangeAuto(all);
+  const auto = exchangeMode === 'auto';
   const shown = filterAddresses(all, filter, query, handedOver);
   const refresh = () => startTransition(() => router.refresh());
 
