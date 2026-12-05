@@ -80,7 +80,7 @@ export function ForbiddenPage() {
 /** SkyMail is open to its pilot users only (403 pilot.closed): not a missing role or address. */
 export function PilotClosedPage() {
   return (
-    <ErrorScenePage kind="forbidden" variant="B" title="SkyMail şu an deneme kullanımında" description="Açılınca giriş yapabileceksin.">
+    <ErrorScenePage kind="forbidden" variant="C" title="SkyMail şu an deneme kullanımında" description="Açılınca giriş yapabileceksin.">
       <SignOutButton />
     </ErrorScenePage>
   );
