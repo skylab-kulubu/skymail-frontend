@@ -51,10 +51,13 @@ Hazır imaj GHCR'de ve herkese açık (giriş gerekmez): `ghcr.io/skylab-kulubu/
 
 | Etiket | Ne |
 |---|---|
-| `latest`, `sandbox` | main'in son commit'i; sandbox bunu koşar |
-| `sha-<40 haneli sha>` | belirli bir commit'in imajı (sürümü sabitlemek için) |
-| `production` | production dalının imajı: main'de test edilmiş aynı ağacın imajı yeniden derlenmeden bu etiketi alır (ADR-0089). İlk production yayınından sonra görünür |
-| `<sürüm>`, `<büyük>.<küçük>` | `v*.*.*` etiketi ya da GitHub release'i yayınlanınca (henüz yok) |
+| `vX.Y.Z` | bir yayın; değişmez (main'de bir kez derlenen imaja eklenir, yeniden derlenmez). İlk yayından sonra görünür |
+| `vX.Y`, `vX`, `latest` | o dizideki son yayın / son kararlı yayın. İlk `vX.Y.Z` yayınından önce `latest`, main'in ADR 0103 geçişinden önceki son imajında durur ve ilerlemez; o zamana dek `sandbox` ya da `sha-<7>` kullanılır |
+| `sha-<7>` | tek bir commit'in imajı |
+| `sandbox` | main'in son hali (her main push'unda); dış kurulum için değil |
+| `production` | platformun production'ında koşan; dış kurulum için değil |
+
+İmaj iki platformludur (linux/amd64, linux/arm64). Sürümler SemVer'dir; her yayın bir `vX.Y.Z` GitHub Release'idir ve değişiklik notu oradadır (ADR 0103).
 
 Site tek başına bir şey göstermez: her sayfa Keycloak oturumu ister ve her veriyi [skymail-backend](https://github.com/skylab-kulubu/skymail-backend)'den alır. En kolayı repodaki örnek compose: [`examples/docker-compose.yml`](examples/docker-compose.yml) (PostgreSQL 17 + skymail-backend imajı, sahte Graph + bu imaj). Keycloak içinde değildir; aşağıdaki istemciyi kendi realm'inde kurarsın.
 
@@ -127,7 +130,7 @@ docker run --rm -p 127.0.0.1:3000:3000 \
   -e KEYCLOAK_ISSUER=https://keycloak.example.com/realms/ornek \
   -e KEYCLOAK_CLIENT_SECRET=istemci-sirri \
   -e API_URL=http://skymail-backend.example.internal:3000 \
-  ghcr.io/skylab-kulubu/skymail-frontend:latest
+  ghcr.io/skylab-kulubu/skymail-frontend:latest   # son yayın; belirli sürüm için :vX.Y.Z (ilk yayına dek: :sandbox)
 ```
 
 **Zorunlu ortam değişkenleri** (eksikse production süreci açılmaz ve hangisinin eksik olduğunu yazar; tam liste "[Ortam değişkenleri](#ortam-değişkenleri)"nde):
@@ -359,7 +362,7 @@ Hepsi çalışma anında okunur; sandbox ve production aynı imajı kullanır. �
 | `API_URL` | evet | skymail-backend'in sunucudan erişilen adresi (ör. `http://skymail-backend:3000`). |
 | `ACCOUNT_URL` | | Hesap merkezi adresi (`https://my.yildizskylab.com`); hesap menüsünde "Hesap merkezi" satırı. Boşsa ya da http(s) değilse satır çıkmaz. |
 | `CSP_MODE` | | Varsayılan engeller; `report-only` yalnız raporlar (teşhis için). |
-| `SKYMAIL_BUILD_ID` | | Derleme argümanı (çalışma anı değil): Next.js `deploymentId`'si; `release.yml` commit SHA'sını verir. |
+| `SKYMAIL_BUILD_ID` | | Derleme argümanı (çalışma anı değil): Next.js `deploymentId`'si; `ghcr.yml` commit SHA'sını verir. |
 
 Eksik zorunlu değişkenle production süreci başlamaz (`src/instrumentation-node.ts`); geliştirmede yalnız uyarır.
 
@@ -378,10 +381,11 @@ Eksik zorunlu değişkenle production süreci başlamaz (`src/instrumentation-no
 
 ## Dağıtım
 
-- `release.yml`: main'e push → `ghcr.io/skylab-kulubu/skymail-frontend:latest`, `:sandbox`, `:sha-<sha>` ve sandbox Dokploy kancası. `production`'a push (main'in tek squash commit'i, ADR-0089) → main'de test edilmiş aynı ağacın imajı yeniden derlenmeden `:production` ve `:sha-<sha>` olur; öyle bir imaj yoksa (production'a doğrudan düzeltme) yeniden derlenir. `v*.*.*` etiketi semver etiketleri de basar.
+- İmaj: [`ghcr.yml`](.github/workflows/ghcr.yml) e-skylab'ın ortak iş akışını (ADR 0103) çağırır: main push'unda imajı iki platform için bir kez derler (`sandbox`, `sha-<7>`; SBOM ve provenance, Trivy taraması) ve sandbox Dokploy kancasını çağırır. `production`'a push (main'in tek squash commit'i, ADR-0089) → main'de aynı ağacı yeşil test etmiş imaj yeniden derlenmeden `:production` ve `:sha-<7>` olur; ağaç main'de var ama test edilmiş imaj yoksa iş durur, derlemez; yalnız main'in hiç görmediği ağaç (production'a doğrudan düzeltme) derlenir. production'ın Dokploy imaj alanı özete sabittir; dağıtımı yayın sihirbazı yapar.
+- Sürüm: yayın sihirbazı production'da koşan özeti doğruladıktan sonra `vX.Y.Z` Release'ini açar; [`surum.yml`](.github/workflows/surum.yml) aynı imaja `vX.Y.Z` (ve `vX.Y`, `vX`, `latest`) ekler, derlemez. PR başlıkları Conventional Commits biçimindedir ([`pr.yml`](.github/workflows/pr.yml)); not ve sürüm bunlardan hesaplanır. [`tarama.yml`](.github/workflows/tarama.yml) `production` ve `latest`'i haftada bir Trivy ile tarar (yalnız rapor).
 - Dal modeli: iş main'e PR'la girer, main sandbox'a gider; production'a geçiş main'in ağacının tek squash commit'idir (ADR-0089).
 - Paket görünürlüğü **public**: Dokploy GHCR'dan anonim çeker.
-- Kanca sırları (`DOKPLOY_SANDBOX_DEPLOY_HOOK`, `DOKPLOY_DEPLOY_HOOK`) yoksa adım atlanır.
+- Sandbox kanca sırrı (`DOKPLOY_SANDBOX_DEPLOY_HOOK`) yoksa adım atlanır.
 - Kapsayıcı 3000'de dinler, `nextjs` kullanıcısıyla koşar. Swarm'ın start-first dağıtımı yeni görev `/api/health`'e cevap verene dek eskisini tutar. `SIGTERM`'de Next.js yeni bağlantı almaz, yoldaki istekleri bitirir; stop grace period en az 10 sn.
 - Dokploy ortamı: yukarıdaki değişkenler; `KEYCLOAK_CLIENT_SECRET` ve `AUTH_SECRET` OpenBao referansıdır (ADR-0049), `API_URL` arka ucun Docker ağındaki adı.
 

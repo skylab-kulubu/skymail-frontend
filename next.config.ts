@@ -22,7 +22,7 @@ const nextConfig: NextConfig = {
   // that differs between sandbox and production is read from the process
   // environment at request time, so one image serves both.
   output: "standalone",
-  // Names the build (release.yml passes the commit SHA as a Docker build
+  // Names the build (ghcr.yml passes the commit SHA as a Docker build
   // argument): during a start-first deploy a page from one build reloads
   // instead of mixing two builds' chunks and action IDs.
   deploymentId: process.env.SKYMAIL_BUILD_ID || undefined,
