@@ -4,7 +4,7 @@
  * - `/inbox`, `/starred`, `/sent`, `/drafts`, `/archive`, `/junk`, `/trash`: "Benim postalarım".
  * - `/team/open`, `/team/assigned` and the same views under `/team/`: "info@ / Sahipsiz".
  * - `/people`, `/people/:sub/:view`: DK's "Kişiler", one address holder's views.
- * - `/threads/:id`, `/compose`, `/addresses`, `/settings`.
+ * - `/threads/:id`, `/compose`, `/addresses`, `/settings`, `/audit` (Denetim kaydı).
  *
  * Pure: the shell reads the current place from the path, the pages validate
  * their parameters with it.
@@ -40,7 +40,7 @@ export type MailLocation =
   | Readonly<{ page: 'view'; scope: MailScope; view: MailView }>
   | Readonly<{ page: 'people' }>
   | Readonly<{ page: 'thread'; id: string }>
-  | Readonly<{ page: 'compose' | 'addresses' | 'settings' | 'home' }>;
+  | Readonly<{ page: 'compose' | 'addresses' | 'settings' | 'audit' | 'home' }>;
 
 /** A path segment decoded; null when it is not valid percent-encoding (`/people/%E0`). */
 export function decodePathPart(part: string): string | null {
@@ -67,7 +67,7 @@ export function locate(pathname: string): MailLocation | null {
   if (parts.length === 0) return { page: 'home' };
   if (parts.length === 1) {
     if (first === 'people') return { page: 'people' };
-    if (first === 'compose' || first === 'addresses' || first === 'settings') return { page: first };
+    if (first === 'compose' || first === 'addresses' || first === 'settings' || first === 'audit') return { page: first };
     if (isPersonalView(first)) return { page: 'view', scope: { kind: 'personal' }, view: first };
     return null;
   }

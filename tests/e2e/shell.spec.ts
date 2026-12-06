@@ -38,7 +38,7 @@ test("a YK member with an address lands in their inbox and has every part of the
   // Gelen carries its unread count (ticket 23).
   await expect(menu(page).getByRole("link", { name: INBOX })).toBeVisible();
   // The team box's views carry their unread counts too (ticket 25).
-  for (const name of [/^Açık( \(\d+ okunmamış\))?$/, /^Atanan( \(\d+ okunmamış\))?$/, "Adresler", "Ayarlar"]) {
+  for (const name of [/^Açık( \(\d+ okunmamış\))?$/, /^Atanan( \(\d+ okunmamış\))?$/, "Adresler", "Denetim kaydı", "Ayarlar"]) {
     await expect(menu(page).getByRole("link", typeof name === "string" ? { name, exact: true } : { name })).toBeVisible();
   }
   await expect(menu(page).getByRole("link", { name: "Kişi listesi" })).toHaveCount(0);
@@ -85,7 +85,7 @@ test("someone without a role whose address is still pending is told it is not ac
   await expect(page).toHaveURL(/\/inbox$/);
   await expect(page.getByRole("heading", { name: "Adresin henüz etkin değil." })).toBeVisible();
   await expect(page.getByText("deniz.ak@yildizskylab.com").filter({ visible: true })).toBeVisible();
-  for (const name of ["Açık", "Adresler", "Ayarlar", "Kişi listesi"]) await expect(menu(page).getByRole("link", { name: new RegExp(`^${name}`) })).toHaveCount(0);
+  for (const name of ["Açık", "Adresler", "Denetim kaydı", "Ayarlar", "Kişi listesi"]) await expect(menu(page).getByRole("link", { name: new RegExp(`^${name}`) })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Yeni posta" })).toHaveCount(0);
 });
 

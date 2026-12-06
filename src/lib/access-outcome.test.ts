@@ -46,7 +46,7 @@ describe('who the caller is, from /v1/me and /v1/me/address', () => {
 
   it('keeps DK without an address (403 from /v1/me/address before ticket 35)', () => {
     const outcome = accessOutcome(ok<Me>({ sub: 's3', roles: ['skymail:read'] }), fail('forbidden', 403));
-    assert.equal(outcome.kind === 'ok' && outcome.access.capabilities.join(), 'teamRead,people,addresses');
+    assert.equal(outcome.kind === 'ok' && outcome.access.capabilities.join(), 'teamRead,people,addresses,audit');
   });
 
   it('tells a refused token and an outage apart from a refusal', () => {

@@ -18,7 +18,7 @@ import {
   SidebarSection,
   cn,
 } from '@skylab-kulubu/skylcn-ui';
-import { AtSign, Inbox, PenSquare, Settings, UserRound, Users } from 'lucide-react';
+import { AtSign, Inbox, PenSquare, ScrollText, Settings, UserRound, Users } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useState, type FormEvent, type ReactNode } from 'react';
@@ -98,9 +98,10 @@ function ShellSidebar({
           </SidebarSection>
         ) : null}
         {can(access, 'teamRead') ? <MailFolderNav boxes={{ team: teamCounts ?? {} }} active={active} hrefFor={boxHref} /> : null}
-        {can(access, 'addresses') || can(access, 'settings') ? (
+        {can(access, 'addresses') || can(access, 'audit') || can(access, 'settings') ? (
           <SidebarSection>
             {can(access, 'addresses') ? <SidebarItem href="/addresses" label="Adresler" icon={AtSign} active={location?.page === 'addresses'} /> : null}
+            {can(access, 'audit') ? <SidebarItem href="/audit" label="Denetim kaydı" icon={ScrollText} active={location?.page === 'audit'} /> : null}
             {can(access, 'settings') ? <SidebarItem href="/settings" label="Ayarlar" icon={Settings} active={location?.page === 'settings'} /> : null}
           </SidebarSection>
         ) : null}
