@@ -2,13 +2,16 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { SkylcnProvider, TooltipProvider } from '@skylab-kulubu/skylcn-ui';
+import { AppShell, SkylcnProvider, TooltipProvider } from '@skylab-kulubu/skylcn-ui';
 import { MessageList } from '@/components/mail/MessageList';
 import { ReadingPane } from '@/components/mail/ReadingPane';
 import type { MailMessage, MessageSummary } from '@/components/mail/types';
 import { accessOf, canWrite, ROLE, type MailScope } from '@/lib/access';
 import { locate } from '@/lib/mail-routes';
+import type { ShellApp } from '@/lib/shell-apps';
 import { isReadOnlyPlace, locationTitle, personLabel } from './shell-labels';
+import { OtherApps } from './OtherApps';
+import { ShellBrand } from './ShellBrand';
 
 const render = (node: ReactNode) =>
   renderToStaticMarkup(
@@ -107,5 +110,57 @@ describe('DK draws no write control', () => {
     assert.ok(html.includes('Yanıtla'));
     assert.ok(html.includes('Ata'));
     assert.ok(html.includes('Yıldız: Takvim'));
+  });
+});
+
+describe('the brand at the top left', () => {
+  const ADMIN = { id: 'admin', name: 'Yönetim', description: 'Üyeler ve etkinlikler', icon: 'shield-check', url: 'https://admin.yildizskylab.com' };
+  const MAIL = { id: 'mail', name: 'Mail', description: 'Kulüp e-postası', icon: 'mail', url: 'https://mail.yildizskylab.com' };
+  const ACCOUNT = { id: 'account', name: 'Hesap merkezi', icon: 'circle-user', url: 'https://my.yildizskylab.com' };
+  // Drawn where the shell draws it: the head of AppShell's menu.
+  const brand = (apps: readonly ShellApp[]) =>
+    render(
+      <AppShell storageKey="test.sidebar" sidebar={<ShellBrand apps={apps} />}>
+        {null}
+      </AppShell>,
+    );
+
+  it('is the app launcher when core lists another app', () => {
+    for (const apps of [[ADMIN, MAIL, ACCOUNT], [ACCOUNT]]) {
+      const html = brand(apps);
+      // skylcn-ui's switcher: a button that opens the list, no link of its own.
+      assert.ok(html.includes('aria-label="Kulüp konsolları"'), JSON.stringify(apps));
+      assert.ok(html.includes('aria-haspopup="menu"'));
+      assert.ok(!html.includes('href="/"'));
+      assert.ok(html.includes('Mail') && html.includes('SKY LAB'));
+    }
+  });
+
+  it('stays a plain link to the first box with Mail alone or no answer from core', () => {
+    for (const apps of [[], [MAIL]]) {
+      const html = brand(apps);
+      assert.ok(html.includes('href="/"'), JSON.stringify(apps));
+      assert.ok(!html.includes('Kulüp konsolları'));
+    }
+  });
+});
+
+describe('the 403 page’s other apps', () => {
+  const FORMS = { id: 'forms', name: 'Forms', icon: 'clipboard-list', url: 'https://forms.yildizskylab.com/admin' };
+  const MAIL = { id: 'mail', name: 'Mail', icon: 'mail', url: 'https://mail.yildizskylab.com' };
+  const ACCOUNT = { id: 'account', name: 'Hesap merkezi', icon: 'circle-user', url: 'https://my.yildizskylab.com' };
+
+  it('links every app core lists but Mail, one click each', () => {
+    const html = render(<OtherApps apps={[FORMS, MAIL, ACCOUNT]} />);
+    assert.ok(html.includes('aria-label="Diğer uygulamalar"'));
+    assert.ok(html.includes('href="https://forms.yildizskylab.com/admin"'));
+    assert.ok(html.includes('href="https://my.yildizskylab.com"'));
+    assert.ok(!html.includes('mail.yildizskylab.com'));
+    assert.equal(html.match(/<a /g)?.length, 2);
+  });
+
+  it('is nothing without another app or an answer from core: the page as before', () => {
+    assert.equal(render(<OtherApps apps={[]} />), '');
+    assert.equal(render(<OtherApps apps={[MAIL]} />), '');
   });
 });

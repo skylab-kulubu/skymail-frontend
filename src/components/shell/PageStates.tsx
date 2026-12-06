@@ -11,6 +11,8 @@ import { CircleAlert, Lock, LogOut, Mail, MailX, UserX, Users } from 'lucide-rea
 import { AuthScreen } from '@/components/auth/AuthScreen';
 import type { OwnAddress } from '@/lib/access';
 import { signOutOfKeycloak } from '@/lib/auth/actions';
+import type { ShellApp } from '@/lib/shell-apps';
+import { OtherApps } from './OtherApps';
 
 function Centered({ children }: { children: React.ReactNode }) {
   return <AppShellFill className="items-center justify-center">{children}</AppShellFill>;
@@ -77,11 +79,16 @@ function SignOutButton() {
   );
 }
 
-/** Neither a SkyMail role nor a club address: the 403 page. */
-export function ForbiddenPage() {
+/**
+ * Neither a SkyMail role nor a club address: the 403 page, with the other club
+ * apps the person may open (core's GET /v1/users/me/shell). Without any, or
+ * without an answer from core, the page alone.
+ */
+export function ForbiddenPage({ apps = [] }: { apps?: readonly ShellApp[] }) {
   return (
     <ErrorScenePage kind="forbidden" variant="B" title="SkyMail'e erişimin yok" description="Kulüp adresi ya da SkyMail yetkisi olmayan hesap giremez.">
       <SignOutButton />
+      <OtherApps apps={apps} />
     </ErrorScenePage>
   );
 }
