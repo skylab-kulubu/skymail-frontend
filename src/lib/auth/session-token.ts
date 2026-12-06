@@ -23,7 +23,7 @@ export type SessionToken = {
   idToken?: string;
   /** Epoch milliseconds. */
   expiresAt: number;
-  /** The `skymail` client roles: `skymail:use`, `skymail:manage`, `skymail:read`. */
+  /** The `skymail` client roles: `skymail:use`, `skymail:manage`, `skymail:read`, `skymail:addresses`. */
   roles: string[];
   /**
    * The Keycloak subject the access token was issued to; null when it carries

@@ -45,6 +45,8 @@ describe('the mail addresses', () => {
     assert.equal(homePath(accessOf({ roles: [ROLE.use, ROLE.manage], address: ACTIVE })), '/inbox');
     assert.equal(homePath(accessOf({ roles: [ROLE.use, ROLE.manage], address: null })), '/team/open');
     assert.equal(homePath(accessOf({ roles: [ROLE.read], address: null })), '/team/open');
+    // ADMIN with skymail:addresses alone: Adresler.
+    assert.equal(homePath(accessOf({ roles: [ROLE.addresses], address: null })), '/addresses');
     assert.equal(homePath(accessOf({ roles: [], address: ACTIVE })), '/inbox');
     assert.equal(homePath(accessOf({ roles: [ROLE.use], address: null })), '/inbox');
   });
