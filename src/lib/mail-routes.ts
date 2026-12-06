@@ -88,6 +88,8 @@ export function homePath(access: Access): string {
   if (can(access, 'ownMail')) return viewHref({ kind: 'personal' }, 'inbox');
   if (can(access, 'teamRead')) return viewHref({ kind: 'team' }, 'open');
   if (can(access, 'people')) return '/people';
+  // ADMIN with skymail:addresses alone: Adresler is all there is.
+  if (can(access, 'addresses')) return '/addresses';
   return viewHref({ kind: 'personal' }, 'inbox');
 }
 

@@ -13,6 +13,9 @@ export const E2E_BASE_URL = `http://localhost:${E2E_PORT}`;
 export const E2E_BACKEND_PORT = E2E_PORT + 1;
 export const E2E_BACKEND_URL = `http://127.0.0.1:${E2E_BACKEND_PORT}`;
 
+/** Where the fake backend's photos are (GET /v1/users/me/shell); the browser never reaches it unless a test serves it. */
+export const E2E_PICTURE_ORIGIN = "https://cdn.example.test";
+
 /** Encrypts the test sessions only; never used anywhere else. */
 export const E2E_AUTH_SECRET = "skymail-e2e-only-throwaway-secret-0123456789";
 
@@ -24,6 +27,9 @@ export const E2E_SERVER_ENV: Record<string, string> = {
   KEYCLOAK_CLIENT_ID: "skymail",
   KEYCLOAK_CLIENT_SECRET: "e2e-only",
   API_URL: E2E_BACKEND_URL,
+  // The fake backend answers core's GET /v1/users/me/shell too: never the real core.
+  CORE_API_URL: E2E_BACKEND_URL,
+  PROFILE_PICTURE_ORIGIN: E2E_PICTURE_ORIGIN,
   NEXT_TELEMETRY_DISABLED: "1",
   // The account menu's "Hesap merkezi" row; never followed in the tests.
   ACCOUNT_URL: "https://hesap.example.test/",

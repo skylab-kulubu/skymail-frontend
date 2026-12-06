@@ -19,6 +19,14 @@ describe('who the caller is, from /v1/me and /v1/me/address', () => {
     assert.deepEqual(outcome.user, { name: 'Ayşe Yılmaz', email: null });
   });
 
+  it('brings ADMIN (skymail:addresses alone, and an address manager off the pilot list) to Adresler alone, not to the pilot page', () => {
+    // skymail-backend #49: off the list, /v1/me says skymail:addresses alone and /v1/me/address 404 address.not_assigned.
+    const outcome = accessOutcome(ok<Me>({ sub: 's4', roles: ['skymail:addresses'] }), { ok: false, failure: 'notFound', status: 404, code: 'address.not_assigned' });
+    assert.equal(outcome.kind, 'ok');
+    if (outcome.kind !== 'ok') return;
+    assert.deepEqual(outcome.access.capabilities, ['addresses', 'addressWrite']);
+  });
+
   it('reads 404 as no address', () => {
     const outcome = accessOutcome(ok(YK), fail('notFound', 404));
     assert.equal(outcome.kind === 'ok' && outcome.access.address, null);

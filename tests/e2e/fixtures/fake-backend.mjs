@@ -6,8 +6,9 @@
 //  - GET /v1/me/address answers the caller's address from ADDRESSES, as after
 //    ticket 35: the address alone opens it; none is 404 for skymail:use, 403
 //    for anyone else.
-//  - GET /v1/addresses?state=… lists the club addresses to YK and DK; YK
-//    changes them ("Adresler", fake-addresses below): confirm-exchange,
+//  - GET /v1/addresses?state=… lists the club addresses to YK, ADMIN
+//    (skymail:addresses) and DK; YK and ADMIN change them ("Adresler",
+//    fake-addresses below): confirm-exchange,
 //    DELETE (pending), release, release-question, request-removal,
 //    confirm-removed, POST /v1/addresses (given back, or a new one given:
 //    "Adres ver", with GET /v1/members, GET /v1/members/yk and
@@ -39,6 +40,10 @@
 //  - POST /realms/e2e/protocol/openid-connect/logout ends a session from the
 //    server (the back channel): the client must be skymail with the e2e
 //    secret; the refresh token's person is written down (logouts).
+//  - GET /v1/users/me/shell answers as core does (SHELLS): the apps the
+//    person may open and their photo. A person not in SHELLS gets 401, as
+//    from core while the skymail client's token lacks core's audience;
+//    ykFirst gets 503 (core down). Both leave the shell as before.
 //  - GET /__log (the tests only): the changes made, the most remote images
 //    fetched at once, every send request and every change of a draft.
 //  - GET /healthz answers 204. Nothing else exists.
@@ -48,7 +53,9 @@ import { draftLog, sendLog, sendRoute, teamSignatureRoute } from "./fake-send.mj
 import { teamRoute } from "./fake-team.mjs";
 
 const port = Number(process.argv[2]);
-const ROLES = ["skymail:use", "skymail:manage", "skymail:read"];
+const ROLES = ["skymail:use", "skymail:manage", "skymail:read", "skymail:addresses"];
+/** Adresler's changes: YK (skymail:manage) and ADMIN (skymail:addresses), as skymail-backend. */
+const managesAddresses = (roles) => roles.includes("skymail:manage") || roles.includes("skymail:addresses");
 
 // The club addresses, by owner (tests/e2e/fixtures/session.ts PROFILES).
 const SINCE = { assigned_at: "2026-11-28T09:00:00Z", exchange_confirmed_at: "2026-12-01T09:00:00Z", in_yk: true, account_sync: { state: "synced", error_class: null } };
@@ -83,6 +90,8 @@ const MEMBERS = [
   { sub: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", given_name: "Gülşen", family_name: "Öztürk", in_yk: false, school_email: "g***@std.yildiz.edu.tr" },
   { sub: "8b7c6d5e-4f3a-4b2c-9d1e-0f9a8b7c6d5e", given_name: "Gülay", family_name: "Şahin", in_yk: true, school_email: null },
   { sub: "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12", given_name: "Ayşe", family_name: "Yılmaz", in_yk: true, school_email: "a***@std.yildiz.edu.tr" },
+  // In YK without an address (YK_MEMBERS): ADMIN gives him one in addresses.spec.ts.
+  { sub: "7e6d5c4b-3a2f-4e1d-8c0b-9a8f7e6d5c4b", given_name: "Bora", family_name: "Yıldız", in_yk: true, school_email: null },
 ];
 // Who core has in YK (GET /v1/members/yk, as skymail-backend answers it):
 // the ones who may be given an address; those holding one are left out.
@@ -96,6 +105,47 @@ const TR = { ç: "c", ğ: "g", ı: "i", ö: "o", ş: "s", ü: "u" };
 const fold = (text) => text.toLocaleLowerCase("tr-TR").replace(/[çğıöşü]/g, (c) => TR[c]).normalize("NFD").replace(/\p{Mn}/gu, "").split(/[^a-z0-9]+/).filter(Boolean);
 const RESERVED = ["info", "admin", "postmaster", "yk", "dk", "mail", "bildirim", "kvkk"];
 const CLUB = /^[a-z0-9]+([.-][a-z0-9]+)*@yildizskylab\.com$/;
+
+// core's GET /v1/users/me/shell, by person (session.ts PROFILES): the
+// catalog's rows (core config/shell-apps.json) each may open, and the photo.
+const APP = {
+  admin: { id: "admin", name: "Yönetim", description: "Üyeler ve etkinlikler", icon: "shield-check", url: "https://admin.yildizskylab.com" },
+  forms: { id: "forms", name: "Forms", description: "Formlar ve başvurular", icon: "clipboard-list", url: "https://forms.yildizskylab.com/admin" },
+  notify: { id: "notify", name: "Notify", description: "E-posta ve bildirim gönderimi", icon: "send", url: "https://notify.yildizskylab.com" },
+  mail: { id: "mail", name: "Mail", description: "Kulüp e-postası", icon: "mail", url: "https://mail.yildizskylab.com" },
+  account: { id: "account", name: "Hesap merkezi", description: "Profil, giriş ve güvenlik", icon: "circle-user", url: "https://my.yildizskylab.com" },
+};
+const PHOTO = (name) => ({ url: `https://cdn.example.test/images/${name}/card.jpg` });
+const SHELLS = {
+  // yk: everything, with a photo.
+  "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12": { apps: [APP.admin, APP.forms, APP.notify, APP.mail, APP.account], profilePicture: PHOTO("ayse") },
+  // ykNoAddress: no photo.
+  "2b7e4a90-1c3d-4e5f-8a6b-9c0d1e2f3a4b": { apps: [APP.admin, APP.notify, APP.mail, APP.account], profilePicture: null },
+  // dk: the panel and Mail, a photo.
+  "6f3b8d21-9a4c-4e7f-b2d0-3c8e5a1f7b64": { apps: [APP.admin, APP.mail, APP.account], profilePicture: PHOTO("zeynep") },
+  // member (an address, no role): Mail and the account center.
+  "8d0f5c2e-6b1a-4c3e-9f27-5a1d3b7e9c41": { apps: [APP.mail, APP.account], profilePicture: PHOTO("ali") },
+  // waiting (address still pending, so no clubEmail yet): core leaves Mail out.
+  "3c5e7a9b-2d4f-4b6a-8c0e-1a3b5c7d9e2f": { apps: [APP.account], profilePicture: null },
+  // admin (skymail:addresses alone): the panel and the account center. core's Mail
+  // rule (skymail:use|manage|read, or clubEmail) leaves them out: Mail adds its own row.
+  "7a6b5c4d-3e2f-4a1b-8c9d-0e1f2a3b4c5d": { apps: [APP.admin, APP.account], profilePicture: PHOTO("yusuf") },
+  // outsider (neither a role nor an address): no Mail, but Forms and the account center (the 403 page lists them).
+  "9e1a3c5b-7d2f-4a6e-b8c0-1f3e5a7c9b2d": { apps: [APP.forms, APP.account], profilePicture: null },
+  // pilotOut: Mail alone, the plain brand.
+  "1f2e3d4c-5b6a-4978-8a6b-5c4d3e2f1a0b": { apps: [APP.mail], profilePicture: null },
+};
+const YK_FIRST = "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a";
+
+/** GET /v1/users/me/shell, as core answers a person's token. */
+function shell(req, res) {
+  const c = claims(req.headers.authorization);
+  if (!c?.sub || (typeof c.exp === "number" && c.exp * 1000 < Date.now())) return json(res, 401, { code: "server.unauthorized", status: 401 });
+  if (c.sub === YK_FIRST) return json(res, 503, { code: "server.unavailable", status: 503 });
+  const answer = SHELLS[c.sub];
+  if (!answer) return json(res, 401, { code: "server.unauthorized", status: 401 });
+  res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "private, max-age=60" }).end(JSON.stringify(answer));
+}
 
 /** A row as the backend shows it: without the fake's own marks. */
 const shown = ({ e2eOnly, ...row }) => row;
@@ -158,7 +208,7 @@ function myAddress(req, res) {
 function addresses(req, res, url) {
   const who = caller(req, res);
   if (!who) return;
-  if (!who.roles.includes("skymail:manage") && !who.roles.includes("skymail:read")) {
+  if (!managesAddresses(who.roles) && !who.roles.includes("skymail:read")) {
     return json(res, 403, { code: "server.forbidden", status: 403 });
   }
   // session.ts ykFirst: a SkyMail that has given no address yet; Ata's list of the active ones cannot be read (503).
@@ -173,7 +223,7 @@ function addresses(req, res, url) {
 function addressChange(req, res, url) {
   const who = caller(req, res);
   if (!who) return;
-  const yk = who.roles.includes("skymail:manage");
+  const yk = managesAddresses(who.roles);
   if (url.pathname === "/v1/addresses/exchange-plan" && req.method === "GET") {
     if (!yk && !who.roles.includes("skymail:read")) return json(res, 403, { code: "server.forbidden", status: 403 });
     return json(res, 200, {
@@ -307,11 +357,11 @@ function addressChange(req, res, url) {
   });
 }
 
-/** "Adres ver"'s search (YK): every word of q starts a word of the name. */
+/** "Adres ver"'s search (YK, ADMIN): every word of q starts a word of the name. */
 function members(req, res, url) {
   const who = caller(req, res);
   if (!who) return;
-  if (!who.roles.includes("skymail:manage")) {
+  if (!managesAddresses(who.roles)) {
     log.denied.push({ sub: who.c.sub, method: req.method, path: url.pathname });
     return json(res, 403, { code: "server.forbidden", status: 403 });
   }
@@ -352,11 +402,11 @@ function mailAccess(req, res, url) {
   json(res, 200, { items, page, page_size: size, has_more: MAIL_ACCESS.length > page * size });
 }
 
-/** GET /v1/members/yk: YK without a pending or active address, for "Adres ver" (YK's alone). */
+/** GET /v1/members/yk: YK without a pending or active address, for "Adres ver" (YK's and ADMIN's). */
 function ykWithoutAddress(req, res) {
   const who = caller(req, res);
   if (!who) return;
-  if (!who.roles.includes("skymail:manage")) {
+  if (!managesAddresses(who.roles)) {
     log.denied.push({ sub: who.c.sub, method: req.method, path: "/v1/members/yk" });
     return json(res, 403, { code: "server.forbidden", status: 403 });
   }
@@ -446,6 +496,7 @@ createServer((req, res) => {
   if (req.method === "GET" && req.url === "/healthz") return void res.writeHead(204).end();
   if (req.method === "GET" && req.url === "/v1/me") return me(req, res);
   if (req.method === "GET" && req.url === "/v1/me/address") return myAddress(req, res);
+  if (req.method === "GET" && req.url === "/v1/users/me/shell") return shell(req, res);
   if (req.method === "GET" && url.pathname === "/v1/addresses") return addresses(req, res, url);
   if (req.method === "GET" && url.pathname === "/v1/members") return members(req, res, url);
   if (req.method === "GET" && url.pathname === "/v1/audit/mail-access") return mailAccess(req, res, url);

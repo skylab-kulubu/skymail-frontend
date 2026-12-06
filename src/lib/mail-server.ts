@@ -201,7 +201,7 @@ export async function loadAssignable(): Promise<Assignee[] | null> {
 /**
  * The open reassignments (GET /v1/team/reassignments?state=open) for
  * "Adresler": the leavers' mail given to successors, so each can be taken
- * back later too. YK and DK (DK reads); null when they cannot be read.
+ * back later too. YK, ADMIN and DK (DK reads); null when they cannot be read.
  */
 export async function loadOpenReassignments(): Promise<OpenReassignment[] | null> {
   const access = await pageAccess();
@@ -210,7 +210,7 @@ export async function loadOpenReassignments(): Promise<OpenReassignment[] | null
   return result.ok ? reassignmentsFrom(result.data) : null;
 }
 
-/** Every club address (GET /v1/addresses) for "Adresler"; null when they cannot be read or the caller is not YK. */
+/** Every club address (GET /v1/addresses) for "Adresler"; null when they cannot be read or the caller may not open Adresler. */
 export async function loadAddresses(): Promise<AddressRecord[] | null> {
   const access = await pageAccess();
   if (!access || !can(access, 'addresses')) return null;

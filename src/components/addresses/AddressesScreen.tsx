@@ -119,7 +119,7 @@ const named = (record: AddressRecord) => (record.ownerName ? `${record.ownerName
  * Exchange, and a leaver's mail given to a successor and taken back later
  * from the row (GET /v1/team/reassignments?state=open); "Adres ver" gives
  * any Member a new one (GiveAddressDialog), or a free row's address ("Bu
- * adresi ver"). YK changes it; DK reads the
+ * adresi ver"). YK and ADMIN (skymail:addresses) change it; DK reads the
  * whole screen with no write control (Yusuf, 2026-12-04).
  */
 export function AddressesScreen({ records, reassignments, exchangeMode, writable }: AddressesScreenProps) {

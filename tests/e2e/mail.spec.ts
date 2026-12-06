@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { E2E_BACKEND_URL } from "./fixtures/env";
+import { E2E_BACKEND_URL, E2E_PICTURE_ORIGIN } from "./fixtures/env";
 import { PROFILES } from "./fixtures/session";
 
 /**
@@ -120,8 +120,9 @@ test("the person reads their own mail: the conversation, its attachments and its
   await expect(page.getByRole("dialog", { name: "Klavye kısayolları" })).toBeVisible();
   await page.keyboard.press("Escape");
 
-  // BFF: the browser never calls the backend, nor any other host.
-  expect(browserCalls.filter((url) => !url.startsWith("http://localhost:"))).toEqual([]);
+  // BFF: the browser never calls the backend, nor any other host: the account button's photo
+  // on the media CDN is the one image it loads from elsewhere (CSP img-src), never a mail's.
+  expect(browserCalls.filter((url) => !url.startsWith("http://localhost:") && !url.startsWith(`${E2E_PICTURE_ORIGIN}/`))).toEqual([]);
 });
 
 test("search and filters live in the address and survive a reload", async ({ page, signIn }) => {
