@@ -57,6 +57,8 @@ export const CAPABILITIES = {
   addresses: (who: Who) => has(who, ROLE.manage) || has(who, ROLE.read),
   /** "Adresler", write (assign, confirm, release, the release question, removal, reassign): YK. */
   addressWrite: (who: Who) => has(who, ROLE.manage),
+  /** "Denetim kaydı": DK's reading of others' mail, shown to YK and DK (SPEC §4). */
+  audit: (who: Who) => has(who, ROLE.manage) || has(who, ROLE.read),
   /**
    * "Yeni posta": from one's own address, or as info@ for YK (ticket 18,
    * FEATURES.teamSend). With the switch off YK without an address gets no

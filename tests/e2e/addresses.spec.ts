@@ -111,6 +111,24 @@ test("Adres ver: YK finds any Member by name and gives the suggested ad.soyad ad
   expect((await backendLog(page)).searches).toEqual(expect.arrayContaining(["ayşe yıl", "gul"]));
 });
 
+test("Adres ver lists YK without an address before anything is typed; one press chooses them", async ({ page, signIn }) => {
+  await signIn("yk");
+  await page.goto("/addresses");
+  await page.getByRole("button", { name: "Adres ver", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Adres ver" });
+  const list = dialog.getByRole("region", { name: "Adresi olmayan YK üyeleri" });
+  await expect(list.getByRole("button")).toHaveText(["Gülay Şahin", "Bora Yıldız"]);
+  // Ayşe holds an address: not offered.
+  await expect(list.getByRole("button", { name: "Ayşe Yılmaz" })).toHaveCount(0);
+  await list.getByRole("button", { name: "Bora Yıldız" }).click();
+  await expect(dialog.getByRole("combobox", { name: "Üye" })).toHaveValue("Bora Yıldız");
+  await expect(dialog.getByRole("textbox", { name: "Adres" })).toHaveValue("bora.yildiz");
+  await expect(dialog.getByRole("button", { name: "Ver", exact: true })).toBeEnabled();
+  await expect(list).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Vazgeç" }).click();
+  await expect(dialog).toHaveCount(0);
+});
+
 test("with no address given yet, the empty list offers Adres ver too", async ({ page, signIn }) => {
   await signIn("ykFirst");
   await page.goto("/addresses");

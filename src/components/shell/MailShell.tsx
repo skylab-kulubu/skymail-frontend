@@ -18,7 +18,7 @@ import {
   SidebarSection,
   cn,
 } from '@skylab-kulubu/skylcn-ui';
-import { AtSign, Inbox, PenSquare, Settings, UserRound, Users } from 'lucide-react';
+import { AtSign, Inbox, PenSquare, ScrollText, Settings, UserRound, Users } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useState, type FormEvent, type ReactNode } from 'react';
@@ -29,6 +29,8 @@ import { can, type Access } from '@/lib/access';
 import type { Person, ShellUser } from '@/lib/access-outcome';
 import { locate, searchPath, viewHref, type MailLocation } from '@/lib/mail-routes';
 import { isReadOnlyPlace, locationTitle, personLabel } from './shell-labels';
+import { NavigationPending } from './NavigationPending';
+import { OfflineNotice } from './OfflineNotice';
 import { UserMenu } from './UserMenu';
 
 type ShellProps = Readonly<{
@@ -46,6 +48,9 @@ type ShellProps = Readonly<{
 }>;
 
 const boxHref = (box: MailBox, view: MailView) => viewHref({ kind: box }, view);
+
+/** DK's views of an address holder: theirs but the drafts, which are their own alone (SPEC §7.3). */
+const PERSON_VIEWS = BOX_VIEWS.personal.filter(({ view }) => view !== 'drafts');
 
 function ShellSidebar({
   access,
@@ -79,7 +84,7 @@ function ShellSidebar({
             <SidebarItem href="/people" label="Kişi listesi" icon={Users} active={location?.page === 'people'} />
             {person && location?.page === 'view' ? (
               <SidebarItem href={viewHref({ kind: 'person', sub: person }, 'inbox')} label={personLabel(person, people)} icon={UserRound}>
-                {BOX_VIEWS.personal.map(({ view, label, icon }) => (
+                {PERSON_VIEWS.map(({ view, label, icon }) => (
                   <SidebarItem
                     key={view}
                     href={viewHref({ kind: 'person', sub: person }, view)}
@@ -93,9 +98,10 @@ function ShellSidebar({
           </SidebarSection>
         ) : null}
         {can(access, 'teamRead') ? <MailFolderNav boxes={{ team: teamCounts ?? {} }} active={active} hrefFor={boxHref} /> : null}
-        {can(access, 'addresses') || can(access, 'settings') ? (
+        {can(access, 'addresses') || can(access, 'audit') || can(access, 'settings') ? (
           <SidebarSection>
             {can(access, 'addresses') ? <SidebarItem href="/addresses" label="Adresler" icon={AtSign} active={location?.page === 'addresses'} /> : null}
+            {can(access, 'audit') ? <SidebarItem href="/audit" label="Denetim kaydı" icon={ScrollText} active={location?.page === 'audit'} /> : null}
             {can(access, 'settings') ? <SidebarItem href="/settings" label="Ayarlar" icon={Settings} active={location?.page === 'settings'} /> : null}
           </SidebarSection>
         ) : null}
@@ -165,6 +171,8 @@ export function MailShell({ access, user, people, accountUrl, counts = null, tea
         {composes ? <ComposeLink /> : null}
         {account}
       </AppShellActions>
+      <NavigationPending />
+      <OfflineNotice />
       {children}
     </AppShell>
   );

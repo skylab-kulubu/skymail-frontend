@@ -108,6 +108,14 @@ describe('a mail view', () => {
     assert.ok(!html.includes('Tümünü seç') && !html.includes('Yıldız: ') && !html.includes('Süz'));
     const missing = render(<MailboxView {...props({ view: 'drafts', path: '/drafts', query: { ...EMPTY_QUERY, draft: '99' }, list, conversation: null, actions, compose, draftFailure: 404 })} />);
     assert.ok(missing.includes('Taslak bulunamadı.'));
+    // A send that went out from another address is warned of in the panel too, not only on /compose.
+    assert.ok(!html.includes('Bir gönderin beklenen adresten çıkmadı.'));
+    const warned = render(
+      <MailboxView
+        {...props({ view: 'drafts', label: 'Taslaklar', path: '/drafts', query: { ...EMPTY_QUERY, draft: '12' }, list, conversation: null, actions, compose: { ...compose, fromMismatch: true }, draft })}
+      />,
+    );
+    assert.ok(warned.includes('Bir gönderin beklenen adresten çıkmadı.'));
   });
 
   it('writes the subject, preview and names as text, never as markup', () => {

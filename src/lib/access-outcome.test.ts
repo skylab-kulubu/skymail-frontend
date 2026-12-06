@@ -36,12 +36,17 @@ describe('who the caller is, from /v1/me and /v1/me/address', () => {
 
   it('gives the 403 page to someone with neither a role nor an address', () => {
     assert.deepEqual(accessOutcome(fail('forbidden', 403), fail('forbidden', 403)), { kind: 'forbidden' });
+    // The pilot gate is said apart, whatever role the token carries; any other 403 code stays the 403 page.
+    const pilot = { ...fail('forbidden', 403), code: 'pilot.closed' };
+    assert.deepEqual(accessOutcome(pilot, pilot), { kind: 'pilotClosed' });
+    assert.deepEqual(accessOutcome(fail('forbidden', 403), pilot), { kind: 'pilotClosed' });
+    assert.deepEqual(accessOutcome({ ...fail('forbidden', 403), code: 'server.forbidden' }, fail('notFound', 404)), { kind: 'forbidden' });
     assert.deepEqual(accessOutcome(fail('forbidden', 403), fail('notFound', 404)), { kind: 'forbidden' });
   });
 
   it('keeps DK without an address (403 from /v1/me/address before ticket 35)', () => {
     const outcome = accessOutcome(ok<Me>({ sub: 's3', roles: ['skymail:read'] }), fail('forbidden', 403));
-    assert.equal(outcome.kind === 'ok' && outcome.access.capabilities.join(), 'teamRead,people,addresses');
+    assert.equal(outcome.kind === 'ok' && outcome.access.capabilities.join(), 'teamRead,people,addresses,audit');
   });
 
   it('tells a refused token and an outage apart from a refusal', () => {

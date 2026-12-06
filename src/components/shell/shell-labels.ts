@@ -36,6 +36,8 @@ export function locationTitle(location: MailLocation | null, people: readonly Pe
       return 'Adresler';
     case 'settings':
       return 'Ayarlar';
+    case 'audit':
+      return 'Denetim kaydı';
     case 'home':
       return '';
   }

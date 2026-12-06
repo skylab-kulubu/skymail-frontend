@@ -16,7 +16,9 @@ import {
   type BackendThreadPage,
 } from '@/lib/api/mail';
 import { sessionToken } from '@/lib/auth/server-token';
+import { accessPageFrom, AUDIT_PAGE_SIZE, type AccessPage } from '@/lib/audit-log';
 import { draftFrom, draftListFrom, draftSummary, type Draft } from '@/lib/drafts';
+import { notificationModeFrom, type NotificationMode } from '@/lib/notifications';
 import { backendDraftsPath, backendListPath, PAGE_SIZE, type MailQuery } from '@/lib/mail-query';
 import { backendUrl } from '@/lib/runtime-config';
 import { signatureHtml, signaturesByAddress } from '@/lib/signatures';
@@ -110,17 +112,34 @@ export async function loadSignatures(withTeam: boolean): Promise<Record<string, 
 }
 
 /**
- * The signatures Ayarlar edits: the person's own (with an active address)
- * and info@'s (YK). One that cannot be read shows empty.
+ * What Ayarlar shows: the person's own signature and new mail notices (with
+ * an active address) and info@'s signature (YK). A value that cannot be read
+ * is null, never empty: the screen says so and offers no save, so a failed
+ * read never overwrites what is kept.
  */
-export async function loadSignatureSettings(): Promise<{ own: { address: string; html: string } | null; team: string | null }> {
+export type SettingsData = Readonly<{
+  own: Readonly<{ address: string; signature: string | null; notification: NotificationMode | null }> | null;
+  team: Readonly<{ signature: string | null }> | null;
+}>;
+
+export async function loadSettings(): Promise<SettingsData> {
   const access = await pageAccess();
   if (!access) return { own: null, team: null };
   const address = can(access, 'ownMail') && access.address ? access.address.address : null;
-  const [mine, team] = await Promise.all([address ? call<unknown>('/v1/me/signature') : null, can(access, 'teamWrite') ? call<unknown>('/v1/team/signature') : null]);
+  const [mine, notification, team] = await Promise.all([
+    address ? call<unknown>('/v1/me/signature') : null,
+    address ? call<unknown>('/v1/me/notification-preference') : null,
+    can(access, 'teamWrite') ? call<unknown>('/v1/team/signature') : null,
+  ]);
   return {
-    own: address ? { address, html: mine?.ok ? signatureHtml(mine.data) : '' } : null,
-    team: team ? (team.ok ? signatureHtml(team.data) : '') : null,
+    own: address
+      ? {
+          address,
+          signature: mine?.ok ? signatureHtml(mine.data) : null,
+          notification: notification?.ok ? notificationModeFrom(notification.data) : null,
+        }
+      : null,
+    team: team ? { signature: team.ok ? signatureHtml(team.data) : null } : null,
   };
 }
 
@@ -169,13 +188,14 @@ export const loadTeamCounts = cache(async (): Promise<BackendCounts | null> => {
 /**
  * Whom a message of the team box may be given to (Ata): the active club
  * addresses with their owners' names (GET /v1/addresses?state=active). YK
- * only; empty when they cannot be read.
+ * only (empty for anyone else); null when they cannot be read, which Ata
+ * says apart from a list that is empty.
  */
-export async function loadAssignable(): Promise<Assignee[]> {
+export async function loadAssignable(): Promise<Assignee[] | null> {
   const access = await pageAccess();
   if (!access || !can(access, 'teamWrite')) return [];
   const result = await call<unknown>('/v1/addresses?state=active');
-  return result.ok ? assigneesFrom(result.data) : [];
+  return result.ok ? assigneesFrom(result.data) : null;
 }
 
 /**
@@ -206,17 +226,32 @@ export async function loadExchangeMode(): Promise<ExchangeMode> {
   return exchangeModeFrom(result.ok ? result.data : null);
 }
 
+/** A page of "Denetim kaydı" (GET /v1/audit/mail-access; YK and DK); null when it cannot be read. */
+export async function loadMailAccess(page: number): Promise<AccessPage | null> {
+  const access = await pageAccess();
+  if (!access || !can(access, 'audit')) return null;
+  const result = await call<unknown>(`/v1/audit/mail-access?page=${page}&page_size=${AUDIT_PAGE_SIZE}`);
+  return result.ok ? accessPageFrom(result.data) : null;
+}
+
 export function isFailure<T extends object>(value: T | Failure): value is Failure {
   return 'failure' in value;
 }
 
 /**
  * Whether one of the caller's sends went out from another address than it
- * asked for (GET /v1/me/sends?state=from_mismatch): the writing window says
- * so for good (ticket 15's alarm). False when it cannot be read.
+ * asked for (state=from_mismatch): every writing window says so for good
+ * (ticket 15's alarm, SPEC §7.1), the page's and the panel's beside a list.
+ * The caller's own sends, as info@ and from their address alike: GET
+ * /v1/me/sends with an active address, GET /v1/team/sends for YK without
+ * one (ticket 18). False when it cannot be read, or for someone who writes
+ * nowhere.
  */
-export async function hasFromMismatch(): Promise<boolean> {
-  const token = await sessionToken();
-  const page = await callBackend<{ items?: unknown[] | null }>(backendUrl(), '/v1/me/sends?state=from_mismatch&page_size=1', token?.accessToken);
+export const hasFromMismatch = cache(async (): Promise<boolean> => {
+  const access = await pageAccess();
+  if (!access) return false;
+  const base = can(access, 'ownMail') ? '/v1/me' : can(access, 'teamWrite') ? '/v1/team' : null;
+  if (!base) return false;
+  const page = await call<{ items?: unknown[] | null }>(`${base}/sends?state=from_mismatch&page_size=1`);
   return page.ok && Array.isArray(page.data.items) && page.data.items.length > 0;
-}
+});
