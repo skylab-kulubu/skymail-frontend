@@ -19,6 +19,6 @@ export default async function Compose() {
   const options = fromOptions(access, FEATURES);
   if (options.length === 0) return <NoAccessHere />;
   const own = can(access, 'ownMail');
-  const [mismatch, signatures] = await Promise.all([own ? hasFromMismatch() : false, loadSignatures(FEATURES.teamSend)]);
+  const [mismatch, signatures] = await Promise.all([hasFromMismatch(), loadSignatures(FEATURES.teamSend)]);
   return <ComposeScreen box={own ? 'personal' : 'team'} fromOptions={options} signatures={signatures} fromMismatch={mismatch} />;
 }

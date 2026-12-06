@@ -28,6 +28,8 @@ export const PROFILES = {
   member: { sub: "8d0f5c2e-6b1a-4c3e-9f27-5a1d3b7e9c41", name: "Ali Veli", roles: [] as string[] },
   waiting: { sub: "3c5e7a9b-2d4f-4b6a-8c0e-1a3b5c7d9e2f", name: "Deniz Ak", roles: [] as string[] },
   outsider: { sub: "9e1a3c5b-7d2f-4a6e-b8c0-1f3e5a7c9b2d", name: "Can Demir", roles: [] as string[] },
+  // YK, but not on the pilot list (SKYMAIL_PILOT_SUBS): every /v1 route is 403 pilot.closed.
+  pilotOut: { sub: "1f2e3d4c-5b6a-4978-8a6b-5c4d3e2f1a0b", name: "Pınar Ekin", roles: ["skymail:use", "skymail:manage"] },
 } as const;
 
 export type Profile = keyof typeof PROFILES;
