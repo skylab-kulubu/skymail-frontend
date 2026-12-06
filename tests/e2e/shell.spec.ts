@@ -136,6 +136,17 @@ test("someone with neither a role nor an address gets the 403 page", async ({ pa
   }
 });
 
+test("someone the pilot gate refuses is told SkyMail is in its pilot, not that they lack a role", async ({ page, signIn }) => {
+  await signIn("pilotOut");
+  for (const path of ["/", "/inbox", "/team/open"]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { name: "SkyMail şu an deneme kullanımında" }), path).toBeVisible();
+    await expect(page.getByText("Açılınca giriş yapabileceksin.")).toBeVisible();
+    await expect(page.getByText("Kulüp adresi ya da SkyMail yetkisi olmayan hesap giremez.")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Çıkış yap" })).toBeVisible();
+  }
+});
+
 test("Çıkış yap ends the Keycloak session from the server too, and the session cookie goes", async ({ page, signIn, context }) => {
   await signIn("outsider");
   await page.goto("/");
