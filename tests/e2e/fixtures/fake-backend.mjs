@@ -6,8 +6,9 @@
 //  - GET /v1/me/address answers the caller's address from ADDRESSES, as after
 //    ticket 35: the address alone opens it; none is 404 for skymail:use, 403
 //    for anyone else.
-//  - GET /v1/addresses?state=… lists the club addresses to YK and DK; YK
-//    changes them ("Adresler", fake-addresses below): confirm-exchange,
+//  - GET /v1/addresses?state=… lists the club addresses to YK, ADMIN
+//    (skymail:addresses) and DK; YK and ADMIN change them ("Adresler",
+//    fake-addresses below): confirm-exchange,
 //    DELETE (pending), release, release-question, request-removal,
 //    confirm-removed, POST /v1/addresses (given back, or a new one given:
 //    "Adres ver", with GET /v1/members, GET /v1/members/yk and
@@ -52,7 +53,9 @@ import { draftLog, sendLog, sendRoute, teamSignatureRoute } from "./fake-send.mj
 import { teamRoute } from "./fake-team.mjs";
 
 const port = Number(process.argv[2]);
-const ROLES = ["skymail:use", "skymail:manage", "skymail:read"];
+const ROLES = ["skymail:use", "skymail:manage", "skymail:read", "skymail:addresses"];
+/** Adresler's changes: YK (skymail:manage) and ADMIN (skymail:addresses), as skymail-backend. */
+const managesAddresses = (roles) => roles.includes("skymail:manage") || roles.includes("skymail:addresses");
 
 // The club addresses, by owner (tests/e2e/fixtures/session.ts PROFILES).
 const SINCE = { assigned_at: "2026-11-28T09:00:00Z", exchange_confirmed_at: "2026-12-01T09:00:00Z", in_yk: true, account_sync: { state: "synced", error_class: null } };
@@ -87,6 +90,8 @@ const MEMBERS = [
   { sub: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", given_name: "Gülşen", family_name: "Öztürk", in_yk: false, school_email: "g***@std.yildiz.edu.tr" },
   { sub: "8b7c6d5e-4f3a-4b2c-9d1e-0f9a8b7c6d5e", given_name: "Gülay", family_name: "Şahin", in_yk: true, school_email: null },
   { sub: "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12", given_name: "Ayşe", family_name: "Yılmaz", in_yk: true, school_email: "a***@std.yildiz.edu.tr" },
+  // In YK without an address (YK_MEMBERS): ADMIN gives him one in addresses.spec.ts.
+  { sub: "7e6d5c4b-3a2f-4e1d-8c0b-9a8f7e6d5c4b", given_name: "Bora", family_name: "Yıldız", in_yk: true, school_email: null },
 ];
 // Who core has in YK (GET /v1/members/yk, as skymail-backend answers it):
 // the ones who may be given an address; those holding one are left out.
@@ -198,7 +203,7 @@ function myAddress(req, res) {
 function addresses(req, res, url) {
   const who = caller(req, res);
   if (!who) return;
-  if (!who.roles.includes("skymail:manage") && !who.roles.includes("skymail:read")) {
+  if (!managesAddresses(who.roles) && !who.roles.includes("skymail:read")) {
     return json(res, 403, { code: "server.forbidden", status: 403 });
   }
   // session.ts ykFirst: a SkyMail that has given no address yet; Ata's list of the active ones cannot be read (503).
@@ -213,7 +218,7 @@ function addresses(req, res, url) {
 function addressChange(req, res, url) {
   const who = caller(req, res);
   if (!who) return;
-  const yk = who.roles.includes("skymail:manage");
+  const yk = managesAddresses(who.roles);
   if (url.pathname === "/v1/addresses/exchange-plan" && req.method === "GET") {
     if (!yk && !who.roles.includes("skymail:read")) return json(res, 403, { code: "server.forbidden", status: 403 });
     return json(res, 200, {
@@ -347,11 +352,11 @@ function addressChange(req, res, url) {
   });
 }
 
-/** "Adres ver"'s search (YK): every word of q starts a word of the name. */
+/** "Adres ver"'s search (YK, ADMIN): every word of q starts a word of the name. */
 function members(req, res, url) {
   const who = caller(req, res);
   if (!who) return;
-  if (!who.roles.includes("skymail:manage")) {
+  if (!managesAddresses(who.roles)) {
     log.denied.push({ sub: who.c.sub, method: req.method, path: url.pathname });
     return json(res, 403, { code: "server.forbidden", status: 403 });
   }
@@ -392,11 +397,11 @@ function mailAccess(req, res, url) {
   json(res, 200, { items, page, page_size: size, has_more: MAIL_ACCESS.length > page * size });
 }
 
-/** GET /v1/members/yk: YK without a pending or active address, for "Adres ver" (YK's alone). */
+/** GET /v1/members/yk: YK without a pending or active address, for "Adres ver" (YK's and ADMIN's). */
 function ykWithoutAddress(req, res) {
   const who = caller(req, res);
   if (!who) return;
-  if (!who.roles.includes("skymail:manage")) {
+  if (!managesAddresses(who.roles)) {
     log.denied.push({ sub: who.c.sub, method: req.method, path: "/v1/members/yk" });
     return json(res, 403, { code: "server.forbidden", status: 403 });
   }

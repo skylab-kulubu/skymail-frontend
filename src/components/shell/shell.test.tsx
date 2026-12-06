@@ -45,6 +45,8 @@ describe('the shell header', () => {
     assert.equal(isReadOnlyPlace(locate('/inbox'), yk), false);
     // No address yet is not read-only: the page says the address is missing.
     assert.equal(isReadOnlyPlace(locate('/inbox'), ykWithoutAddress), false);
+    // ADMIN changes Adresler (skymail:addresses): not read-only.
+    assert.equal(isReadOnlyPlace(locate('/addresses'), accessOf({ roles: [ROLE.addresses], address: null })), false);
   });
 });
 

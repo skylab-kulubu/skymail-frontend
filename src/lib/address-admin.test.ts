@@ -84,6 +84,8 @@ describe('Adresler', () => {
   it('says why a change did not go through', () => {
     assert.equal(addressFailureText({ ok: false, status: 422, code: 'address.not_a_member', params: { reason: 'disabled' } }), 'Kişinin girişi kapalı.');
     assert.equal(addressFailureText({ ok: false, status: 409, code: 'mail.person_still_active' }), 'Kişinin adresi hâlâ etkin; önce bırak.');
+    // ADMIN (skymail:addresses alone) may not give the mail to themselves: not "no permission".
+    assert.equal(addressFailureText({ ok: false, status: 403, code: 'mail.reassign_to_self' }), 'İletiler kendine devredilemez; başka birini seç.');
     assert.equal(addressFailureText({ ok: false, status: 409, code: 'toString' }), 'İşlem tamamlanamadı. Yeniden dene.');
     assert.equal(addressFailureText({ ok: false, status: 403 }), 'Bu işlem için yetkin yok.');
   });

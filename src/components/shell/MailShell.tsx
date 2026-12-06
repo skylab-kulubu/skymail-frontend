@@ -164,6 +164,8 @@ export function MailShell({
   const location = locate(pathname);
   const readOnly = isReadOnlyPlace(location, access);
   const composes = can(access, 'compose');
+  // Search is mail's: someone with Adresler alone (ADMIN) has none to search.
+  const searches = can(access, 'ownMail') || can(access, 'ownMailWaiting') || can(access, 'teamRead') || can(access, 'people');
   const account = (
     <UserMenu
       name={user.name}
@@ -192,7 +194,7 @@ export function MailShell({
           </>
         }
       >
-        <TopSearch key={pathname} target={searchPath(location, access)} />
+        {searches ? <TopSearch key={pathname} target={searchPath(location, access)} /> : null}
         {composes ? <ComposeLink /> : null}
         {account}
       </AppShellActions>

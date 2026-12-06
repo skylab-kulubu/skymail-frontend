@@ -10,7 +10,7 @@ import { PROFILES } from "./fixtures/session";
  */
 test.describe.configure({ mode: "serial" });
 
-type Change = { sub: string; action: string; address?: string; owner_sub?: string; from_sub?: string; to_sub?: string };
+type Change = { sub: string; by?: string; action: string; address?: string; owner_sub?: string; from_sub?: string; to_sub?: string };
 type Log = { changes: Change[]; denied: { sub: string }[]; searches: string[] };
 
 async function backendLog(page: Page): Promise<Log> {
@@ -302,4 +302,38 @@ test("Bırak asks first and releases; the Exchange plan downloads as a file", as
   const plan = JSON.parse(await readFile((await file.path())!, "utf8"));
   expect(plan.mailbox).toBe("info@yildizskylab.com");
   expect(plan.add.map((line: { address: string }) => line.address)).toContain("deniz.ak@yildizskylab.com");
+});
+
+test("ADMIN (skymail:addresses alone) runs Adresler and reads no mail (Yusuf, 2026-12-06)", async ({ page, signIn }) => {
+  await signIn("admin");
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/addresses$/);
+  const menu = page.locator("aside");
+  await expect(menu.getByRole("link", { name: "Adresler" })).toBeVisible();
+  for (const name of ["Gelen", "Açık", "Atanan", "Kişi listesi", "Denetim kaydı", "Ayarlar"]) await expect(menu.getByRole("link", { name: new RegExp(`^${name}`) })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Yeni posta" })).toHaveCount(0);
+  await expect(page.getByRole("search", { name: "Postalarda ara" })).toHaveCount(0);
+  await expect(page.getByText("Salt okur", { exact: true })).toHaveCount(0);
+
+  // Adres ver: the YK without an address before anything is typed, as for YK.
+  await page.getByRole("button", { name: "Adres ver", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Adres ver" });
+  await dialog.getByRole("region", { name: "Adresi olmayan YK üyeleri" }).getByRole("button", { name: "Bora Yıldız" }).click();
+  await expect(dialog.getByRole("textbox", { name: "Adres" })).toHaveValue("bora.yildiz");
+  await dialog.getByRole("button", { name: "Ver", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const bora = row(page, "bora.yildiz@yildizskylab.com");
+  await expect(bora.getByText("Exchange bekliyor", { exact: true })).toBeVisible();
+  // And takes it back.
+  await bora.getByRole("button", { name: "Atamayı geri al" }).click();
+  await confirm(page, "Atama geri alınsın mı?", "Atamayı geri al");
+  await expect(bora).toHaveCount(0);
+  const mine = (await backendLog(page)).changes.filter((c) => c.by === PROFILES.admin.sub);
+  expect(mine.map((c) => c.action)).toEqual(["give", "cancel bora.yildiz@yildizskylab.com"]);
+
+  // No mail of anyone's: the team box, Kişiler, the reading log, writing.
+  for (const path of ["/team/open", "/people", "/audit", "/inbox", "/compose", "/settings"]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { name: "Bu sayfayı açma yetkin yok." }), path).toBeVisible();
+  }
 });
