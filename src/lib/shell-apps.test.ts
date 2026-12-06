@@ -185,9 +185,15 @@ describe("asking core", () => {
       new Promise<Response>((_resolve, reject) => {
         init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
       })) as typeof fetch;
+    // AbortSignal.timeout's timer does not hold the process open; this one does, for the test.
+    const keepAlive = setTimeout(() => undefined, 5_000);
     const started = Date.now();
-    assert.equal(await fetchShell("https://x", "t", CDN, hung, 50), null);
-    assert.ok(Date.now() - started < 1_000);
+    try {
+      assert.equal(await fetchShell("https://x", "t", CDN, hung, 50), null);
+      assert.ok(Date.now() - started < 1_000);
+    } finally {
+      clearTimeout(keepAlive);
+    }
   });
 });
 
