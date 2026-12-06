@@ -1,5 +1,5 @@
 import { MailShell } from '@/components/shell/MailShell';
-import { ForbiddenPage, RejectedSessionPage, UnavailablePage } from '@/components/shell/PageStates';
+import { ForbiddenPage, PilotClosedPage, RejectedSessionPage, UnavailablePage } from '@/components/shell/PageStates';
 import { loadAccess, loadPeople } from '@/lib/access-server';
 import { loadOwnCounts, loadTeamCounts } from '@/lib/mail-server';
 import { accountUrl } from '@/lib/runtime-config';
@@ -18,6 +18,8 @@ export default async function MailLayout({ children }: Readonly<{ children: Reac
   switch (outcome.kind) {
     case 'forbidden':
       return <ForbiddenPage />;
+    case 'pilotClosed':
+      return <PilotClosedPage />;
     case 'unauthorized':
       return <RejectedSessionPage />;
     case 'unavailable':
