@@ -5,7 +5,8 @@
 
 // The account button at the top right, as in every SKY LAB console (the
 // admin panel's UserMenu, by way of SkyNotify): the person, Hesap merkezi
-// (when ACCOUNT_URL is set), Tema, Çıkış yap.
+// (when ACCOUNT_URL is set), Tema, Çıkış yap. The photo comes from core
+// (src/lib/shell-apps.ts); without one, or when it does not load, initials.
 
 import {
   Avatar,
@@ -48,11 +49,14 @@ export function UserMenu({
   name: rawName,
   email,
   accountUrl,
+  pictureUrl,
 }: {
   name?: string | null;
   email?: string | null;
   /** The account center; the row is left out without one. */
   accountUrl?: string;
+  /** The person's photo; skylcn-ui's Avatar falls back to initials without it or when it fails to load. */
+  pictureUrl?: string | null;
 }) {
   const name = rawName?.trim() || 'Kullanıcı';
   const { theme, setTheme } = useTheme();
@@ -68,11 +72,11 @@ export function UserMenu({
             aria-hidden
             className="text-muted-foreground hidden size-3.5 shrink-0 transition-transform group-data-popup-open:rotate-180 md:block"
           />
-          <Avatar name={name} email={email} size="sm" className={cn('text-2xs size-8', AVATAR_TONES[avatarTone(name, email)])} />
+          <Avatar name={name} email={email} src={pictureUrl} size="sm" className={cn('text-2xs size-8', AVATAR_TONES[avatarTone(name, email)])} />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-64">
           <div className="flex items-center gap-3 px-2 py-2">
-            <Avatar name={name} email={email} size="md" />
+            <Avatar name={name} email={email} src={pictureUrl} size="md" />
             <div className="min-w-0">
               <p className="text-foreground-strong truncate text-sm font-medium">{name}</p>
               {email ? <p className="text-subtle-foreground truncate text-[13px]/5">{email}</p> : null}

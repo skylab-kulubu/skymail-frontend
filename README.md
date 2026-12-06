@@ -51,10 +51,13 @@ Hazır imaj GHCR'de ve herkese açık (giriş gerekmez): `ghcr.io/skylab-kulubu/
 
 | Etiket | Ne |
 |---|---|
-| `latest`, `sandbox` | main'in son commit'i; sandbox bunu koşar |
-| `sha-<40 haneli sha>` | belirli bir commit'in imajı (sürümü sabitlemek için) |
-| `production` | production dalının imajı: main'de test edilmiş aynı ağacın imajı yeniden derlenmeden bu etiketi alır (ADR-0089). İlk production yayınından sonra görünür |
-| `<sürüm>`, `<büyük>.<küçük>` | `v*.*.*` etiketi ya da GitHub release'i yayınlanınca (henüz yok) |
+| `vX.Y.Z` | bir yayın; değişmez (main'de bir kez derlenen imaja eklenir, yeniden derlenmez). İlk yayından sonra görünür |
+| `vX.Y`, `vX`, `latest` | o dizideki son yayın / son kararlı yayın. İlk `vX.Y.Z` yayınından önce `latest`, main'in ADR 0103 geçişinden önceki son imajında durur ve ilerlemez; o zamana dek `sandbox` ya da `sha-<7>` kullanılır |
+| `sha-<7>` | tek bir commit'in imajı |
+| `sandbox` | main'in son hali (her main push'unda); dış kurulum için değil |
+| `production` | platformun production'ında koşan; dış kurulum için değil |
+
+İmaj iki platformludur (linux/amd64, linux/arm64). Sürümler SemVer'dir; her yayın bir `vX.Y.Z` GitHub Release'idir ve değişiklik notu oradadır (ADR 0103).
 
 Site tek başına bir şey göstermez: her sayfa Keycloak oturumu ister ve her veriyi [skymail-backend](https://github.com/skylab-kulubu/skymail-backend)'den alır. En kolayı repodaki örnek compose: [`examples/docker-compose.yml`](examples/docker-compose.yml) (PostgreSQL 17 + skymail-backend imajı, sahte Graph + bu imaj). Keycloak içinde değildir; aşağıdaki istemciyi kendi realm'inde kurarsın.
 
@@ -127,7 +130,7 @@ docker run --rm -p 127.0.0.1:3000:3000 \
   -e KEYCLOAK_ISSUER=https://keycloak.example.com/realms/ornek \
   -e KEYCLOAK_CLIENT_SECRET=istemci-sirri \
   -e API_URL=http://skymail-backend.example.internal:3000 \
-  ghcr.io/skylab-kulubu/skymail-frontend:latest
+  ghcr.io/skylab-kulubu/skymail-frontend:latest   # son yayın; belirli sürüm için :vX.Y.Z (ilk yayına dek: :sandbox)
 ```
 
 **Zorunlu ortam değişkenleri** (eksikse production süreci açılmaz ve hangisinin eksik olduğunu yazar; tam liste "[Ortam değişkenleri](#ortam-değişkenleri)"nde):
@@ -176,6 +179,7 @@ flowchart LR
   B -->|"giriş, çıkış"| KC["Keycloak<br/>e-skylab realm"]
   FE -->|"kod değişimi, yenileme,<br/>istemci sırrıyla"| KC
   FE -->|"/v1, kişinin token'ı"| BE["skymail-backend<br/>(yalnız iç ağ)"]
+  FE -->|"GET /v1/users/me/shell,<br/>kişinin token'ı"| CORE["core-backend<br/>api.yildizskylab.com"]
   FE -.->|"bağlantı: Hesap merkezi"| AC["Account Center<br/>my.yildizskylab.com"]
 ```
 
@@ -184,6 +188,8 @@ flowchart LR
 | Tarayıcı | gelen | Sayfalar, server action'lar (okundu, yıldız, arşiv, çöp, imza…), yazma penceresinin `/api/mail/v1/…` çağrıları, gövde/ek/uzak görsel dosyaları |
 | Keycloak | giden | `skymail` istemcisiyle giriş (Authorization Code + PKCE), token yenileme, çıkışta arka kanal oturum kapatma; tarayıcı yalnız giriş ve çıkış için gider |
 | skymail-backend | giden | Bütün posta verisi: `/v1/me`, `/v1/me/address`, `/v1/me/…`, `/v1/team/…`, `/v1/people/…`, `/v1/addresses`; kişinin erişim token'ıyla |
+| core-backend | giden | Sol üstteki uygulama geçişi ve sağ üstteki profil fotoğrafı: `GET /v1/users/me/shell`, kişinin erişim token'ıyla, kişi başına dakikada bir (`src/lib/shell-apps.ts`) |
+| Medya CDN'i | tarayıcı | Profil fotoğrafı (`cdn.yildizskylab.com`, sandbox `sandbox-cdn.`); CSP `img-src`'nin dışarı açık tek kökeni |
 | Account Center | bağlantı | Hesap menüsündeki "Hesap merkezi" satırı (`ACCOUNT_URL`); çağrı yok |
 
 ## Teknoloji
@@ -268,6 +274,8 @@ Kim neyi görür tek yerde: `src/lib/access.ts` (yetenek listesi). Bileşenler r
 | YK (`skymail:manage`) | info@ / Sahipsiz, Adresler, Yeni posta (Kimden: `info@` ya da kendi etkin adresi), Ayarlar (`info@` imzası) |
 | DK (`skymail:read`) | Kişiler (`GET /v1/people`: etkin adresi olan herkes, salt okur), info@ / Sahipsiz ve Adresler (salt okur); üstte "Salt okur" |
 | Ne rolü ne adresi olan | 403 sayfası |
+
+Sol üstteki "SKY LAB / Mail" kulübün uygulama geçişidir: core'un `GET /v1/users/me/shell` yanıtındaki, kişinin açabildiği uygulamalar (Yönetim, Forms, Notify, Mail, Hesap merkezi; katalog core'da) tek tıkla açılır, Mail işaretlidir. Core listede Mail'i vermezse Mail kendi yerine eklenir; yalnız Mail kalırsa ad düz bağlantıdır. Sağ üstteki hesap düğmesi aynı yanıttaki fotoğrafı gösterir, yoksa baş harfler. Core yanıt vermezse (401, 403, 5xx, 2 sn zaman aşımı, bozuk yanıt) görünüm bugünkü gibidir: geçiş yok, baş harfler; sayfa hata vermez. Yanıt kişi başına 60 sn, hata 10 sn bellekte tutulur. Fotoğraf için `GET /v1/users/me` çağrılmaz (o uç token claim'lerinden kayıt eşitler). Core'u çağırabilmek için `skymail` istemcisinin token'ında core audience'ı olmalı (Keycloak mapper'ı).
 
 DK'ya hiçbir yazma düğmesi çizilmez (Yeni posta, Yanıtla, Tümünü yanıtla, İlet, Ata, Arşivle, Çöp, Yıldız, Okundu/Okunmadı, toplu seçim, taslak, imza, adres işlemleri): sayfalar `canWrite(access, kapsam)` yanlışsa bu düğmelerin işleyicilerini parçalara hiç vermez.
 
@@ -357,9 +365,11 @@ Hepsi çalışma anında okunur; sandbox ve production aynı imajı kullanır. �
 | `KEYCLOAK_CLIENT_ID` | | Varsayılan `skymail`. |
 | `KEYCLOAK_CLIENT_SECRET` | evet | `skymail` istemcisinin sırrı; Dokploy'da OpenBao referansı (ADR-0049). |
 | `API_URL` | evet | skymail-backend'in sunucudan erişilen adresi (ör. `http://skymail-backend:3000`). |
+| `CORE_API_URL` | | core-backend'in adresi; uygulama geçişi ve profil fotoğrafı için `GET /v1/users/me/shell`. Boşsa realm'den: `e-skylab-sandbox` → `https://sandbox-api.yildizskylab.com`, değilse `https://api.yildizskylab.com`. |
+| `PROFILE_PICTURE_ORIGIN` | | Fotoğrafların yüklenebildiği tek köken (CSP `img-src`); başka kökendeki fotoğraf gösterilmez. Boşsa realm'den: `https://cdn.yildizskylab.com`, sandbox `https://sandbox-cdn.yildizskylab.com`. |
 | `ACCOUNT_URL` | | Hesap merkezi adresi (`https://my.yildizskylab.com`); hesap menüsünde "Hesap merkezi" satırı. Boşsa ya da http(s) değilse satır çıkmaz. |
 | `CSP_MODE` | | Varsayılan engeller; `report-only` yalnız raporlar (teşhis için). |
-| `SKYMAIL_BUILD_ID` | | Derleme argümanı (çalışma anı değil): Next.js `deploymentId`'si; `release.yml` commit SHA'sını verir. |
+| `SKYMAIL_BUILD_ID` | | Derleme argümanı (çalışma anı değil): Next.js `deploymentId`'si; `ghcr.yml` commit SHA'sını verir. |
 
 Eksik zorunlu değişkenle production süreci başlamaz (`src/instrumentation-node.ts`); geliştirmede yalnız uyarır.
 
@@ -378,10 +388,11 @@ Eksik zorunlu değişkenle production süreci başlamaz (`src/instrumentation-no
 
 ## Dağıtım
 
-- `release.yml`: main'e push → `ghcr.io/skylab-kulubu/skymail-frontend:latest`, `:sandbox`, `:sha-<sha>` ve sandbox Dokploy kancası. `production`'a push (main'in tek squash commit'i, ADR-0089) → main'de test edilmiş aynı ağacın imajı yeniden derlenmeden `:production` ve `:sha-<sha>` olur; öyle bir imaj yoksa (production'a doğrudan düzeltme) yeniden derlenir. `v*.*.*` etiketi semver etiketleri de basar.
+- İmaj: [`ghcr.yml`](.github/workflows/ghcr.yml) e-skylab'ın ortak iş akışını (ADR 0103) çağırır: main push'unda imajı iki platform için bir kez derler (`sandbox`, `sha-<7>`; SBOM ve provenance, Trivy taraması) ve sandbox Dokploy kancasını çağırır. `production`'a push (main'in tek squash commit'i, ADR-0089) → main'de aynı ağacı yeşil test etmiş imaj yeniden derlenmeden `:production` ve `:sha-<7>` olur; ağaç main'de var ama test edilmiş imaj yoksa iş durur, derlemez; yalnız main'in hiç görmediği ağaç (production'a doğrudan düzeltme) derlenir. production'ın Dokploy imaj alanı özete sabittir; dağıtımı yayın sihirbazı yapar.
+- Sürüm: yayın sihirbazı production'da koşan özeti doğruladıktan sonra `vX.Y.Z` Release'ini açar; [`surum.yml`](.github/workflows/surum.yml) aynı imaja `vX.Y.Z` (ve `vX.Y`, `vX`, `latest`) ekler, derlemez. PR başlıkları Conventional Commits biçimindedir ([`pr.yml`](.github/workflows/pr.yml)); not ve sürüm bunlardan hesaplanır. [`tarama.yml`](.github/workflows/tarama.yml) `production` ve `latest`'i haftada bir Trivy ile tarar (yalnız rapor).
 - Dal modeli: iş main'e PR'la girer, main sandbox'a gider; production'a geçiş main'in ağacının tek squash commit'idir (ADR-0089).
 - Paket görünürlüğü **public**: Dokploy GHCR'dan anonim çeker.
-- Kanca sırları (`DOKPLOY_SANDBOX_DEPLOY_HOOK`, `DOKPLOY_DEPLOY_HOOK`) yoksa adım atlanır.
+- Sandbox kanca sırrı (`DOKPLOY_SANDBOX_DEPLOY_HOOK`) yoksa adım atlanır.
 - Kapsayıcı 3000'de dinler, `nextjs` kullanıcısıyla koşar. Swarm'ın start-first dağıtımı yeni görev `/api/health`'e cevap verene dek eskisini tutar. `SIGTERM`'de Next.js yeni bağlantı almaz, yoldaki istekleri bitirir; stop grace period en az 10 sn.
 - Dokploy ortamı: yukarıdaki değişkenler; `KEYCLOAK_CLIENT_SECRET` ve `AUTH_SECRET` OpenBao referansıdır (ADR-0049), `API_URL` arka ucun Docker ağındaki adı.
 
@@ -391,7 +402,7 @@ Eksik zorunlu değişkenle production süreci başlamaz (`src/instrumentation-no
 - **Token:** erişim, yenileme ve kimlik token'ı yalnız Auth.js'in şifreli, `HttpOnly`, `SameSite=Lax` oturum çerezinde (https'te `__Host-` önekli: `Secure`, `Path=/`, alan adı yok). Tarayıcının okuyabildiği oturum token taşımaz. Çerezin anahtarı `AUTH_SECRET`'tır ve Keycloak'a gitmez.
 - **Giriş:** Authorization Code + PKCE ve `state`; girişten sonraki dönüş adresi yalnız bu sitede bir yoldur (`src/lib/auth/redirect.ts`, açık yönlendirme yok). Çıkış Keycloak oturumunu da kapatır.
 - **İstek güvenliği:** yazma çağrıları yalnız `Sec-Fetch-Site: same-origin` ve izin listesindeki biçimlerle; gövde boyutu sınırlı (32 MB dosyalı, 8 MB JSON).
-- **İçerik güvenliği:** istek başına nonce'lu Content-Security-Policy (`connect-src 'self'`, `img-src` dışarı kapalı, `frame-ancestors 'none'`); ileti gövdesi betiksiz sandbox çerçevede; uzak görseller varsayılan kapalı ve yalnız arka ucun vekilinden (okurun adresi göndericiye gitmez). Ek başlıklar: `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`, COOP/CORP `same-origin`. `Strict-Transport-Security`'yi kenar vekil gönderir.
+- **İçerik güvenliği:** istek başına nonce'lu Content-Security-Policy (`connect-src 'self'`, `img-src` dışarı yalnız profil fotoğraflarının medya CDN'ine açık, `frame-ancestors 'none'`); ileti gövdesi betiksiz sandbox çerçevede; uzak görseller varsayılan kapalı ve yalnız arka ucun vekilinden (okurun adresi göndericiye gitmez). Ek başlıklar: `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`, COOP/CORP `same-origin`. `Strict-Transport-Security`'yi kenar vekil gönderir.
 - **Günlük:** site kendi istek günlüğünü tutmaz; yazdığı satırlar açılışta eksik değişkenlerin adları ve Keycloak yenileme/çıkış hatalarının durum kodu ile OAuth hata kodudur (token, IP, adres ya da posta içeriği yok).
 - **Sırlar:** imajda sır yok; Dokploy'da OpenBao referansı.
 - **Güvenlik açığı bildirimi:** açığı herkese açık issue olarak yazma; kulübe `info@yildizskylab.com` adresinden e-postayla bildir.
