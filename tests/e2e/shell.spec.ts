@@ -293,3 +293,23 @@ test("an answer without a photo keeps the launcher and shows initials", async ({
   await expect(account).toContainText("MK");
   await expect(account.locator("img")).toHaveCount(0);
 });
+
+test("ADMIN (Adresler alone) gets the panel and the account center beside Mail, and their photo", async ({ page, signIn }) => {
+  await signIn("admin");
+  await serveCdn(page);
+  await page.goto("/addresses");
+  await expect(page.getByRole("button", { name: "Hesap: Yusuf Admin" }).locator("img")).toHaveAttribute("src", `${E2E_PICTURE_ORIGIN}/images/yusuf/card.jpg`);
+  await launcher(page).click();
+  // core does not list Mail for skymail:addresses alone: Mail takes its place.
+  await expect(page.getByRole("menuitem")).toHaveText([/^Yönetim/, /^Mail/, /^Hesap merkezi/]);
+});
+
+test("the 403 page lists the other club apps the person may open, one click each", async ({ page, signIn }) => {
+  await signIn("outsider");
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "SkyMail'e erişimin yok" })).toBeVisible();
+  const others = page.getByRole("navigation", { name: "Diğer uygulamalar" });
+  await expect(others.getByRole("link")).toHaveText(["Forms", "Hesap merkezi"]);
+  await expect(others.getByRole("link", { name: "Forms" })).toHaveAttribute("href", "https://forms.yildizskylab.com/admin");
+  await expect(others.getByRole("link", { name: "Hesap merkezi" })).toHaveAttribute("href", "https://my.yildizskylab.com");
+});

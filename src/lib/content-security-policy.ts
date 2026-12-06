@@ -67,7 +67,7 @@ export type PolicyInput = Readonly<{
   https: boolean;
   /** The Keycloak realm sign-in and sign-out go to (KEYCLOAK_ISSUER). */
   issuer?: string;
-  /** The media CDN the person's photo loads from (shell-apps.ts profilePictureOrigin). */
+  /** The media CDN the person's photo loads from (shell-env.ts profilePictureOrigin). */
   pictureOrigin?: string;
 }>;
 

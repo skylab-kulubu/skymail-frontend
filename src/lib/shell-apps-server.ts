@@ -1,7 +1,8 @@
 import "server-only";
 import { cache } from "react";
 import { sessionToken } from "@/lib/auth/server-token";
-import { coreApiUrl, fetchShell, NO_SHELL, profilePictureOrigin, shellCache, type Shell } from "@/lib/shell-apps";
+import { fetchShell, NO_SHELL, shellCache, type Shell } from "@/lib/shell-apps";
+import { coreApiUrl, profilePictureOrigin } from "@/lib/shell-env";
 
 /** One per server process: core is asked at most once a minute per person (shell-apps.ts). */
 const shells = shellCache();

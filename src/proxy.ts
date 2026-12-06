@@ -29,7 +29,7 @@ import {
   newNonce,
 } from "@/lib/content-security-policy";
 import { sessionCookieName } from "@/lib/settings";
-import { profilePictureOrigin } from "@/lib/shell-apps";
+import { profilePictureOrigin } from "@/lib/shell-env";
 
 type Proxy = (request: NextRequest, event: NextFetchEvent) => Promise<Response>;
 

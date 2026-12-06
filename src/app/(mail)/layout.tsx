@@ -22,7 +22,8 @@ export default async function MailLayout({ children }: Readonly<{ children: Reac
   const outcome = await loadAccess();
   switch (outcome.kind) {
     case 'forbidden':
-      return <ForbiddenPage />;
+      // No mail, but the other club apps they may open, one click each.
+      return <ForbiddenPage apps={(await shell).apps} />;
     case 'pilotClosed':
       return <PilotClosedPage />;
     case 'unauthorized':

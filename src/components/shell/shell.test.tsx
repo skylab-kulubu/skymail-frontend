@@ -10,6 +10,7 @@ import { accessOf, canWrite, ROLE, type MailScope } from '@/lib/access';
 import { locate } from '@/lib/mail-routes';
 import type { ShellApp } from '@/lib/shell-apps';
 import { isReadOnlyPlace, locationTitle, personLabel } from './shell-labels';
+import { OtherApps } from './OtherApps';
 import { ShellBrand } from './ShellBrand';
 
 const render = (node: ReactNode) =>
@@ -141,5 +142,25 @@ describe('the brand at the top left', () => {
       assert.ok(html.includes('href="/"'), JSON.stringify(apps));
       assert.ok(!html.includes('Kulüp konsolları'));
     }
+  });
+});
+
+describe('the 403 page’s other apps', () => {
+  const FORMS = { id: 'forms', name: 'Forms', icon: 'clipboard-list', url: 'https://forms.yildizskylab.com/admin' };
+  const MAIL = { id: 'mail', name: 'Mail', icon: 'mail', url: 'https://mail.yildizskylab.com' };
+  const ACCOUNT = { id: 'account', name: 'Hesap merkezi', icon: 'circle-user', url: 'https://my.yildizskylab.com' };
+
+  it('links every app core lists but Mail, one click each', () => {
+    const html = render(<OtherApps apps={[FORMS, MAIL, ACCOUNT]} />);
+    assert.ok(html.includes('aria-label="Diğer uygulamalar"'));
+    assert.ok(html.includes('href="https://forms.yildizskylab.com/admin"'));
+    assert.ok(html.includes('href="https://my.yildizskylab.com"'));
+    assert.ok(!html.includes('mail.yildizskylab.com'));
+    assert.equal(html.match(/<a /g)?.length, 2);
+  });
+
+  it('is nothing without another app or an answer from core: the page as before', () => {
+    assert.equal(render(<OtherApps apps={[]} />), '');
+    assert.equal(render(<OtherApps apps={[MAIL]} />), '');
   });
 });

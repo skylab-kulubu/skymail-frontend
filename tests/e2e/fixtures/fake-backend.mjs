@@ -127,6 +127,11 @@ const SHELLS = {
   "8d0f5c2e-6b1a-4c3e-9f27-5a1d3b7e9c41": { apps: [APP.mail, APP.account], profilePicture: PHOTO("ali") },
   // waiting (address still pending, so no clubEmail yet): core leaves Mail out.
   "3c5e7a9b-2d4f-4b6a-8c0e-1a3b5c7d9e2f": { apps: [APP.account], profilePicture: null },
+  // admin (skymail:addresses alone): the panel and the account center. core's Mail
+  // rule (skymail:use|manage|read, or clubEmail) leaves them out: Mail adds its own row.
+  "7a6b5c4d-3e2f-4a1b-8c9d-0e1f2a3b4c5d": { apps: [APP.admin, APP.account], profilePicture: PHOTO("yusuf") },
+  // outsider (neither a role nor an address): no Mail, but Forms and the account center (the 403 page lists them).
+  "9e1a3c5b-7d2f-4a6e-b8c0-1f3e5a7c9b2d": { apps: [APP.forms, APP.account], profilePicture: null },
   // pilotOut: Mail alone, the plain brand.
   "1f2e3d4c-5b6a-4978-8a6b-5c4d3e2f1a0b": { apps: [APP.mail], profilePicture: null },
 };

@@ -18,8 +18,9 @@
  * initials instead of a photo.
  *
  * This module holds no server-only marker and no product setting but SELF_APP,
- * so the unit tests can load it and another console can copy it as is: the
- * server side (the token, the cache in use) is shell-apps-server.ts.
+ * so the unit tests can load it and another console can copy it as is, with
+ * shell-env.ts (where core and the photos are) beside it: the server side
+ * (the token, the cache in use) is shell-apps-server.ts.
  */
 import type { ClubConsole } from "@skylab-kulubu/skylcn-ui";
 import { CircleUser, ClipboardList, Mail, Send, ShieldCheck, type LucideIcon } from "lucide-react";
@@ -53,51 +54,9 @@ export const SELF_APP: ShellApp = { id: "mail", name: "Mail", description: "Kul�
 /** The catalog's order (core config/shell-apps.json), to put this console's own row where it belongs. */
 export const CATALOG_ORDER: readonly string[] = ["admin", "forms", "notify", "mail", "account"];
 
-// ---------------------------------------------------------------------------
-// Where core and the photos are
-// ---------------------------------------------------------------------------
-
-const PRODUCTION = { core: "https://api.yildizskylab.com", pictures: "https://cdn.yildizskylab.com" } as const;
-const SANDBOX = { core: "https://sandbox-api.yildizskylab.com", pictures: "https://sandbox-cdn.yildizskylab.com" } as const;
-
-type Env = Readonly<Record<string, string | undefined>>;
-
-/** The origin of an absolute http(s) URL; null for anything else. */
-function httpOrigin(value: string | undefined): string | null {
-  if (!value?.trim()) return null;
-  try {
-    const url = new URL(value.trim());
-    return url.protocol === "https:" || url.protocol === "http:" ? url.origin : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Whether the Keycloak realm (KEYCLOAK_ISSUER, `…/realms/<name>`) is the sandbox's. */
-export function isSandboxRealm(issuer: string | undefined): boolean {
-  return /\/realms\/e-skylab-sandbox\/*$/.test(issuer?.trim() ?? "");
-}
-
-const environment = (env: Env) => (isSandboxRealm(env.KEYCLOAK_ISSUER) ? SANDBOX : PRODUCTION);
-
-/**
- * core's base: CORE_API_URL when it is an absolute http(s) address, else the
- * environment's public API, told from the realm (the sandbox realm → sandbox).
- */
-export function coreApiUrl(env: Env = process.env): string {
-  const value = env.CORE_API_URL?.trim();
-  return value && httpOrigin(value) ? value.replace(/\/+$/, "") : environment(env).core;
-}
-
-/**
- * The one origin photos may load from: PROFILE_PICTURE_ORIGIN when it is an
- * http(s) address, else the environment's media CDN (core's public media
- * base, CDN_BASE). The Content-Security-Policy's img-src opens to it alone,
- * and a photo anywhere else is not shown.
- */
-export function profilePictureOrigin(env: Env = process.env): string {
-  return httpOrigin(env.PROFILE_PICTURE_ORIGIN) ?? environment(env).pictures;
-}
+// Where core and the photos are: shell-env.ts (no icons, so src/proxy.ts can
+// import it for the Content-Security-Policy without bundling lucide-react).
+export { coreApiUrl, isSandboxRealm, profilePictureOrigin } from "./shell-env";
 
 // ---------------------------------------------------------------------------
 // Reading core's answer
