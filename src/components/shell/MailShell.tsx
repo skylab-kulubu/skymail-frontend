@@ -18,7 +18,7 @@ import {
   SidebarSection,
   cn,
 } from '@skylab-kulubu/skylcn-ui';
-import { AtSign, Inbox, PenSquare, Settings, UserRound, Users } from 'lucide-react';
+import { AtSign, Inbox, PenSquare, ScrollText, Settings, UserRound, Users } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useState, type FormEvent, type ReactNode } from 'react';
@@ -98,9 +98,10 @@ function ShellSidebar({
           </SidebarSection>
         ) : null}
         {can(access, 'teamRead') ? <MailFolderNav boxes={{ team: teamCounts ?? {} }} active={active} hrefFor={boxHref} /> : null}
-        {can(access, 'addresses') || can(access, 'settings') ? (
+        {can(access, 'addresses') || can(access, 'audit') || can(access, 'settings') ? (
           <SidebarSection>
             {can(access, 'addresses') ? <SidebarItem href="/addresses" label="Adresler" icon={AtSign} active={location?.page === 'addresses'} /> : null}
+            {can(access, 'audit') ? <SidebarItem href="/audit" label="Denetim kaydı" icon={ScrollText} active={location?.page === 'audit'} /> : null}
             {can(access, 'settings') ? <SidebarItem href="/settings" label="Ayarlar" icon={Settings} active={location?.page === 'settings'} /> : null}
           </SidebarSection>
         ) : null}
@@ -145,6 +146,8 @@ export function MailShell({ access, user, people, accountUrl, counts = null, tea
   const location = locate(pathname);
   const readOnly = isReadOnlyPlace(location, access);
   const composes = can(access, 'compose');
+  // Search is mail's: someone with Adresler alone (ADMIN) has none to search.
+  const searches = can(access, 'ownMail') || can(access, 'ownMailWaiting') || can(access, 'teamRead') || can(access, 'people');
   const account = <UserMenu name={user.name} email={access.address?.state === 'active' ? access.address.address : user.email} accountUrl={accountUrl} />;
 
   return (
@@ -166,7 +169,7 @@ export function MailShell({ access, user, people, accountUrl, counts = null, tea
           </>
         }
       >
-        <TopSearch key={pathname} target={searchPath(location, access)} />
+        {searches ? <TopSearch key={pathname} target={searchPath(location, access)} /> : null}
         {composes ? <ComposeLink /> : null}
         {account}
       </AppShellActions>

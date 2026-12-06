@@ -16,6 +16,7 @@ import {
   type BackendThreadPage,
 } from '@/lib/api/mail';
 import { sessionToken } from '@/lib/auth/server-token';
+import { accessPageFrom, AUDIT_PAGE_SIZE, type AccessPage } from '@/lib/audit-log';
 import { draftFrom, draftListFrom, draftSummary, type Draft } from '@/lib/drafts';
 import { notificationModeFrom, type NotificationMode } from '@/lib/notifications';
 import { backendDraftsPath, backendListPath, PAGE_SIZE, type MailQuery } from '@/lib/mail-query';
@@ -200,7 +201,7 @@ export async function loadAssignable(): Promise<Assignee[] | null> {
 /**
  * The open reassignments (GET /v1/team/reassignments?state=open) for
  * "Adresler": the leavers' mail given to successors, so each can be taken
- * back later too. YK and DK (DK reads); null when they cannot be read.
+ * back later too. YK, ADMIN and DK (DK reads); null when they cannot be read.
  */
 export async function loadOpenReassignments(): Promise<OpenReassignment[] | null> {
   const access = await pageAccess();
@@ -209,7 +210,7 @@ export async function loadOpenReassignments(): Promise<OpenReassignment[] | null
   return result.ok ? reassignmentsFrom(result.data) : null;
 }
 
-/** Every club address (GET /v1/addresses) for "Adresler"; null when they cannot be read or the caller is not YK. */
+/** Every club address (GET /v1/addresses) for "Adresler"; null when they cannot be read or the caller may not open Adresler. */
 export async function loadAddresses(): Promise<AddressRecord[] | null> {
   const access = await pageAccess();
   if (!access || !can(access, 'addresses')) return null;
@@ -223,6 +224,14 @@ export async function loadExchangeMode(): Promise<ExchangeMode> {
   if (!access || !can(access, 'addresses')) return 'manual';
   const result = await call<unknown>('/v1/addresses/exchange-plan');
   return exchangeModeFrom(result.ok ? result.data : null);
+}
+
+/** A page of "Denetim kaydı" (GET /v1/audit/mail-access; YK and DK); null when it cannot be read. */
+export async function loadMailAccess(page: number): Promise<AccessPage | null> {
+  const access = await pageAccess();
+  if (!access || !can(access, 'audit')) return null;
+  const result = await call<unknown>(`/v1/audit/mail-access?page=${page}&page_size=${AUDIT_PAGE_SIZE}`);
+  return result.ok ? accessPageFrom(result.data) : null;
 }
 
 export function isFailure<T extends object>(value: T | Failure): value is Failure {

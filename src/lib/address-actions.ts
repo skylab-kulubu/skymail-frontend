@@ -2,8 +2,9 @@
 
 /**
  * The changes "Adresler" makes (ticket 25; skymail-backend tickets 12, 18,
- * 35): server actions, so each is a POST from this site only. YK's alone
- * (skymail:manage): DK reads the screen without a single write control, and
+ * 35): server actions, so each is a POST from this site only. YK's and
+ * ADMIN's (skymail:manage or skymail:addresses): DK reads the screen without
+ * a single write control, and
  * a write DK still sends (an action is an endpoint) stops here, before the
  * backend, which refuses it besides. Every value is checked before it goes.
  */
@@ -28,7 +29,7 @@ function outcomeOf(result: BackendResult<unknown>): AddressOutcome {
 const BAD: AddressOutcome = { ok: false, status: 400 };
 const FORBIDDEN = { ok: false, status: 403 } as const;
 
-/** Whether the caller may change Adresler (YK); DK reads it only. */
+/** Whether the caller may change Adresler (YK, ADMIN); DK reads it only. */
 async function writes(): Promise<boolean> {
   const access = await pageAccess();
   return access !== null && can(access, 'addressWrite');
@@ -95,7 +96,7 @@ type Failed = Extract<AddressOutcome, { ok: false }>;
 
 export type MemberSearchOutcome = Readonly<{ ok: true; members: MemberChoice[] }> | Failed;
 
-/** Members by name, for "Adres ver" (GET /v1/members?q=; YK's alone). */
+/** Members by name, for "Adres ver" (GET /v1/members?q=; YK's and ADMIN's). */
 export async function searchMembers(q: string): Promise<MemberSearchOutcome> {
   const text = typeof q === 'string' ? q.trim() : '';
   if (!memberQueryOk(text)) return { ok: false, status: 400, code: 'members.bad_query' };
@@ -103,6 +104,17 @@ export async function searchMembers(q: string): Promise<MemberSearchOutcome> {
   const result = await call<unknown>(`/v1/members?${new URLSearchParams({ q: text, limit: '10' })}`);
   if (!result.ok) return outcomeOf(result) as Failed;
   return { ok: true, members: membersFrom(result.data) };
+}
+
+/**
+ * YK without an address, for "Adres ver" before anything is typed (GET
+ * /v1/members/yk; YK's and ADMIN's): the ones who may be given one and hold none.
+ */
+export async function ykWithoutAddress(): Promise<MemberSearchOutcome> {
+  if (!(await writes())) return FORBIDDEN;
+  const result = await call<unknown>('/v1/members/yk');
+  if (!result.ok) return outcomeOf(result) as Failed;
+  return { ok: true, members: membersFrom(result.data).filter((m) => !m.address) };
 }
 
 export type SuggestOutcome = Readonly<{ ok: true; suggestions: Suggestion[] }> | Failed;

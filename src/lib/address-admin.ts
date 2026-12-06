@@ -399,6 +399,8 @@ const CODE_TEXT: Readonly<Record<string, string>> = {
   'mail.person_not_found': 'Kişinin adresi yok.',
   'mail.assignee_not_active': 'Seçilen adres etkin değil.',
   'mail.reassignment_not_found': 'Devir zaten geri alınmış.',
+  // skymail:addresses alone (ADMIN) reads no mail: never to oneself (skymail-backend #49).
+  'mail.reassign_to_self': 'İletiler kendine devredilemez; başka birini seç.',
   'address.exchange_manual': "Exchange elle güncelleniyor: planı indir, Exchange'te yapınca onayla.",
   'address.exchange_in_progress': "Adresin Exchange komutu yolda; sonucunu bekle.",
   'address.no_exchange_work': "Adres için Exchange'te yapılacak iş yok.",

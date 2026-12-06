@@ -13,7 +13,7 @@ const nobody = accessOf({ roles: [], address: null });
 
 describe('the capability list', () => {
   it('gives YK with an address everything but Kişiler', () => {
-    assert.deepEqual(yk.capabilities, ['ownMail', 'teamRead', 'teamWrite', 'addresses', 'addressWrite', 'compose', 'settings']);
+    assert.deepEqual(yk.capabilities, ['ownMail', 'teamRead', 'teamWrite', 'addresses', 'addressWrite', 'audit', 'compose', 'settings']);
   });
 
   it('opens "Benim postalarım" by the active address, not by skymail:use', () => {
@@ -36,7 +36,7 @@ describe('the capability list', () => {
   });
 
   it('gives DK reading only: the team box, Kişiler and Adresler', () => {
-    assert.deepEqual(dk.capabilities, ['teamRead', 'people', 'addresses']);
+    assert.deepEqual(dk.capabilities, ['teamRead', 'people', 'addresses', 'audit']);
     assert.equal(can(dk, 'addressWrite'), false);
     assert.equal(canWrite(dk, { kind: 'team' }), false);
     assert.equal(canWrite(dk, { kind: 'person', sub: 'x' }), false);
@@ -49,6 +49,20 @@ describe('the capability list', () => {
     assert.equal(canWrite(dkHolder, { kind: 'team' }), false);
     assert.equal(can(dkHolder, 'addresses'), true);
     assert.equal(can(dkHolder, 'addressWrite'), false);
+  });
+
+  it('gives ADMIN (skymail:addresses) Adresler to change and no mail (Yusuf, 2026-12-06)', () => {
+    const admin = accessOf({ roles: [ROLE.addresses], address: null });
+    assert.deepEqual(admin.capabilities, ['addresses', 'addressWrite']);
+    assert.equal(hasAccess(admin), true);
+    for (const scope of [{ kind: 'personal' }, { kind: 'team' }, { kind: 'person', sub: 's' }] as const) {
+      assert.equal(canRead(admin, scope), false);
+      assert.equal(canWrite(admin, scope), false);
+    }
+    // YK keeps the same capabilities with both roles.
+    assert.deepEqual(accessOf({ roles: [ROLE.use, ROLE.manage, ROLE.addresses], address: ACTIVE }).capabilities, yk.capabilities);
+    // DK with skymail:addresses changes the addresses and still reads.
+    assert.equal(can(accessOf({ roles: [ROLE.read, ROLE.addresses], address: null }), 'addressWrite'), true);
   });
 
   it('has nothing for someone with neither a role nor an address', () => {

@@ -6,16 +6,20 @@
 //  - GET /v1/me/address answers the caller's address from ADDRESSES, as after
 //    ticket 35: the address alone opens it; none is 404 for skymail:use, 403
 //    for anyone else.
-//  - GET /v1/addresses?state=… lists the club addresses to YK and DK; YK
-//    changes them ("Adresler", fake-addresses below): confirm-exchange,
+//  - GET /v1/addresses?state=… lists the club addresses to YK, ADMIN
+//    (skymail:addresses) and DK; YK and ADMIN change them ("Adresler",
+//    fake-addresses below): confirm-exchange,
 //    DELETE (pending), release, release-question, request-removal,
 //    confirm-removed, POST /v1/addresses (given back, or a new one given:
-//    "Adres ver", with GET /v1/members and POST /v1/addresses/suggestions),
+//    "Adres ver", with GET /v1/members, GET /v1/members/yk and
+//    POST /v1/addresses/suggestions),
 //    exchange-plan, exchange-retry (auto mode's failed command), and
 //    POST /v1/team/reassign, …/{id}/revoke and GET /v1/team/reassignments
 //    (YK and DK; REASSIGNMENTS). The rows marked `e2eOnly` are
 //    Adresler's to change: GET /v1/people leaves them out, so DK's Kişiler
 //    list stays the same while those tests run.
+//  - GET /v1/audit/mail-access: DK's reading of others' mail (MAIL_ACCESS),
+//    for YK and DK.
 //  - "info@ / Sahipsiz" (fake-team.mjs): /v1/team/… for YK, read-only for DK.
 //    Every write refused under /v1/team and Adresler is written down in
 //    __log's denied before its 403.
@@ -45,7 +49,9 @@ import { draftLog, sendLog, sendRoute, teamSignatureRoute } from "./fake-send.mj
 import { teamRoute } from "./fake-team.mjs";
 
 const port = Number(process.argv[2]);
-const ROLES = ["skymail:use", "skymail:manage", "skymail:read"];
+const ROLES = ["skymail:use", "skymail:manage", "skymail:read", "skymail:addresses"];
+/** Adresler's changes: YK (skymail:manage) and ADMIN (skymail:addresses), as skymail-backend. */
+const managesAddresses = (roles) => roles.includes("skymail:manage") || roles.includes("skymail:addresses");
 
 // The club addresses, by owner (tests/e2e/fixtures/session.ts PROFILES).
 const SINCE = { assigned_at: "2026-11-28T09:00:00Z", exchange_confirmed_at: "2026-12-01T09:00:00Z", in_yk: true, account_sync: { state: "synced", error_class: null } };
@@ -80,6 +86,15 @@ const MEMBERS = [
   { sub: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", given_name: "Gülşen", family_name: "Öztürk", in_yk: false, school_email: "g***@std.yildiz.edu.tr" },
   { sub: "8b7c6d5e-4f3a-4b2c-9d1e-0f9a8b7c6d5e", given_name: "Gülay", family_name: "Şahin", in_yk: true, school_email: null },
   { sub: "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12", given_name: "Ayşe", family_name: "Yılmaz", in_yk: true, school_email: "a***@std.yildiz.edu.tr" },
+  // In YK without an address (YK_MEMBERS): ADMIN gives him one in addresses.spec.ts.
+  { sub: "7e6d5c4b-3a2f-4e1d-8c0b-9a8f7e6d5c4b", given_name: "Bora", family_name: "Yıldız", in_yk: true, school_email: null },
+];
+// Who core has in YK (GET /v1/members/yk, as skymail-backend answers it):
+// the ones who may be given an address; those holding one are left out.
+const YK_MEMBERS = [
+  { sub: "8b7c6d5e-4f3a-4b2c-9d1e-0f9a8b7c6d5e", given_name: "Gülay", family_name: "Şahin" },
+  { sub: "7e6d5c4b-3a2f-4e1d-8c0b-9a8f7e6d5c4b", given_name: "Bora", family_name: "Yıldız" },
+  { sub: "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12", given_name: "Ayşe", family_name: "Yılmaz" },
 ];
 const TR = { ç: "c", ğ: "g", ı: "i", ö: "o", ş: "s", ü: "u" };
 /** A name's words as skymail-backend folds them (Turkish letters to ASCII). */
@@ -148,7 +163,7 @@ function myAddress(req, res) {
 function addresses(req, res, url) {
   const who = caller(req, res);
   if (!who) return;
-  if (!who.roles.includes("skymail:manage") && !who.roles.includes("skymail:read")) {
+  if (!managesAddresses(who.roles) && !who.roles.includes("skymail:read")) {
     return json(res, 403, { code: "server.forbidden", status: 403 });
   }
   // session.ts ykFirst: a SkyMail that has given no address yet; Ata's list of the active ones cannot be read (503).
@@ -163,7 +178,7 @@ function addresses(req, res, url) {
 function addressChange(req, res, url) {
   const who = caller(req, res);
   if (!who) return;
-  const yk = who.roles.includes("skymail:manage");
+  const yk = managesAddresses(who.roles);
   if (url.pathname === "/v1/addresses/exchange-plan" && req.method === "GET") {
     if (!yk && !who.roles.includes("skymail:read")) return json(res, 403, { code: "server.forbidden", status: 403 });
     return json(res, 200, {
@@ -297,11 +312,11 @@ function addressChange(req, res, url) {
   });
 }
 
-/** "Adres ver"'s search (YK): every word of q starts a word of the name. */
+/** "Adres ver"'s search (YK, ADMIN): every word of q starts a word of the name. */
 function members(req, res, url) {
   const who = caller(req, res);
   if (!who) return;
-  if (!who.roles.includes("skymail:manage")) {
+  if (!managesAddresses(who.roles)) {
     log.denied.push({ sub: who.c.sub, method: req.method, path: url.pathname });
     return json(res, 403, { code: "server.forbidden", status: 403 });
   }
@@ -319,6 +334,44 @@ function members(req, res, url) {
       const held = ADDRESSES.find((a) => a.owner_sub === m.sub && (a.state === "active" || a.state === "pending"));
       return { ...m, name: `${m.given_name} ${m.family_name}`, address: held?.address ?? null, address_state: held?.state ?? null };
     }),
+  );
+}
+
+// DK's reading of others' mail (GET /v1/audit/mail-access), newest first.
+const MAIL_ACCESS = [
+  { id: 14, at: "2026-12-05T11:42:00Z", actor_sub: "6f3b8d21-9a4c-4e7f-b2d0-3c8e5a1f7b64", actor_name: "Zeynep Arslan", action: "mail.attachment_opened", box: "person", person_sub: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", person_name: "Kağan Kıvanç", message_id: 1002, details: { attachment: "AAMkAD-sunum" } },
+  { id: 13, at: "2026-12-05T11:41:00Z", actor_sub: "6f3b8d21-9a4c-4e7f-b2d0-3c8e5a1f7b64", actor_name: "Zeynep Arslan", action: "mail.message_opened", box: "person", person_sub: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", person_name: "Kağan Kıvanç", message_id: 1002, details: {} },
+  { id: 12, at: "2026-12-05T11:40:00Z", actor_sub: "6f3b8d21-9a4c-4e7f-b2d0-3c8e5a1f7b64", actor_name: "Zeynep Arslan", action: "mail.searched", box: "person", person_sub: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", person_name: "Kağan Kıvanç", details: { q: "sponsor", folder: "all", page: 1, page_size: 50, has_attachments: true } },
+  { id: 11, at: "2026-12-05T09:15:00Z", actor_sub: "6f3b8d21-9a4c-4e7f-b2d0-3c8e5a1f7b64", actor_name: "Zeynep Arslan", action: "mail.threads_listed", box: "team", details: { folder: "open", page: 1, page_size: 50 } },
+  { id: 10, at: "2026-12-04T16:05:00Z", actor_sub: "5f4e3d2c-1b0a-4f9e-8d7c-6b5a4f3e2d1c", action: "mail.thread_opened", box: "person", person_sub: "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12", person_name: "Ayşe Yılmaz", thread_id: 101, details: {} },
+];
+
+/** GET /v1/audit/mail-access: YK and DK read it. */
+function mailAccess(req, res, url) {
+  const who = caller(req, res);
+  if (!who) return;
+  if (!who.roles.includes("skymail:manage") && !who.roles.includes("skymail:read")) return json(res, 403, { code: "server.forbidden", status: 403 });
+  const page = Number(url.searchParams.get("page") ?? "1");
+  const size = Number(url.searchParams.get("page_size") ?? "50");
+  const items = MAIL_ACCESS.slice((page - 1) * size, page * size);
+  json(res, 200, { items, page, page_size: size, has_more: MAIL_ACCESS.length > page * size });
+}
+
+/** GET /v1/members/yk: YK without a pending or active address, for "Adres ver" (YK's and ADMIN's). */
+function ykWithoutAddress(req, res) {
+  const who = caller(req, res);
+  if (!who) return;
+  if (!managesAddresses(who.roles)) {
+    log.denied.push({ sub: who.c.sub, method: req.method, path: "/v1/members/yk" });
+    return json(res, 403, { code: "server.forbidden", status: 403 });
+  }
+  const held = (sub) => ADDRESSES.some((a) => a.owner_sub === sub && (a.state === "active" || a.state === "pending"));
+  json(
+    res,
+    200,
+    YK_MEMBERS.filter((m) => !held(m.sub))
+      .map((m) => ({ ...m, name: `${m.given_name} ${m.family_name}`, in_yk: true, school_email: null, address: null, address_state: null }))
+      .sort((a, b) => a.family_name.localeCompare(b.family_name, "tr")),
   );
 }
 
@@ -400,6 +453,8 @@ createServer((req, res) => {
   if (req.method === "GET" && req.url === "/v1/me/address") return myAddress(req, res);
   if (req.method === "GET" && url.pathname === "/v1/addresses") return addresses(req, res, url);
   if (req.method === "GET" && url.pathname === "/v1/members") return members(req, res, url);
+  if (req.method === "GET" && url.pathname === "/v1/audit/mail-access") return mailAccess(req, res, url);
+  if (req.method === "GET" && url.pathname === "/v1/members/yk") return ykWithoutAddress(req, res);
   if (url.pathname.startsWith("/v1/addresses") || url.pathname.startsWith("/v1/team/reassign")) return addressChange(req, res, url);
   if (req.method === "POST" && req.url === "/realms/e2e/protocol/openid-connect/token") return token(req, res);
   if (req.method === "POST" && req.url === "/realms/e2e/protocol/openid-connect/logout") return logout(req, res);
