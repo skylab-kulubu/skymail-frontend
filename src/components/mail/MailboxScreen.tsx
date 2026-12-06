@@ -7,7 +7,7 @@ import { MAIL_FILE_PREFIX } from '@/lib/api/mail';
 import { FEATURES } from '@/lib/features';
 import { changeOwnState, changeTeamState, emptyOwnTrash, emptyTeamTrash, setTeamAssignees } from '@/lib/mail-actions';
 import { parseMailQuery } from '@/lib/mail-query';
-import { isFailure, loadAssignable, loadConversation, loadDraft, loadDrafts, loadList, loadSignatures, scopeBase } from '@/lib/mail-server';
+import { hasFromMismatch, isFailure, loadAssignable, loadConversation, loadDraft, loadDrafts, loadList, loadSignatures, scopeBase } from '@/lib/mail-server';
 import { fromOptions } from '@/lib/send';
 
 export type SearchParams = Readonly<Record<string, string | string[] | undefined>>;
@@ -39,13 +39,14 @@ export async function MailboxScreen({
   const writes = writable && scope.kind !== 'person';
   // The drafts view lists drafts, which the threads list has not (ticket 17): one's own, or the team's (DK reads those too).
   const drafts = view === 'drafts' && (writes || team);
-  const [access, list, conversation, draft, signatures, assignable] = await Promise.all([
+  const [access, list, conversation, draft, signatures, assignable, mismatch] = await Promise.all([
     pageAccess(),
     drafts ? loadDrafts(base, query) : loadList(base, view, query),
     query.thread && !drafts ? loadConversation(base, query.thread) : null,
     drafts && query.draft ? loadDraft(base, query.draft) : null,
     writes ? loadSignatures(team) : null,
     writes && team ? loadAssignable() : null,
+    writes ? hasFromMismatch() : false,
   ]);
   if (isFailure(list) && list.status === 404 && scope.kind === 'person') return <PersonMissing />;
   const box = team ? 'team' : 'personal';
@@ -62,7 +63,7 @@ export async function MailboxScreen({
       conversationFailure={conversation && isFailure(conversation) ? conversation.status : null}
       // The server actions reach the page only where it may write: /v1/me for one's own box, /v1/team for YK's.
       actions={writes ? (team ? { change: changeTeamState, emptyTrash: emptyTeamTrash } : { change: changeOwnState, emptyTrash: emptyOwnTrash }) : undefined}
-      compose={writes && from.length > 0 ? { box, fromOptions: from, signatures: signatures ?? {} } : undefined}
+      compose={writes && from.length > 0 ? { box, fromOptions: from, signatures: signatures ?? {}, fromMismatch: mismatch } : undefined}
       assign={writes && team ? { people: assignable ?? null, save: setTeamAssignees } : undefined}
       draft={draft && !isFailure(draft) ? draft : null}
       draftFailure={draft && isFailure(draft) ? draft.status : null}

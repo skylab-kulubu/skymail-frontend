@@ -41,8 +41,17 @@ export type MailActions = Readonly<{
   emptyTrash: () => Promise<ActionOutcome>;
 }>;
 
-/** What the writing window beside the list needs: the reader's box, whom they send as, their signatures. */
-export type MailboxCompose = Readonly<{ box: MailBox; fromOptions: readonly MailAddress[]; signatures: Readonly<Record<string, string>> }>;
+/**
+ * What the writing window beside the list needs: the reader's box, whom they
+ * send as, their signatures, and whether one of their sends went out from
+ * another address (the lasting warning, SPEC §7.1).
+ */
+export type MailboxCompose = Readonly<{
+  box: MailBox;
+  fromOptions: readonly MailAddress[];
+  signatures: Readonly<Record<string, string>>;
+  fromMismatch?: boolean;
+}>;
 
 /** "Ata" in the team box (YK): the active addresses to choose from (null: they could not be read) and the server action that saves the choice. */
 export type MailboxAssign = Readonly<{ people: readonly Assignee[] | null; save: (plan: AssignmentPlan) => Promise<AssignOutcome> }>;
@@ -394,6 +403,7 @@ export function MailboxView({
             start={{ kind: 'draft', draft }}
             fromOptions={compose.fromOptions}
             signatures={compose.signatures}
+            fromMismatch={compose.fromMismatch}
             layout="panel"
             onClose={closeWindow}
             onChanged={changed}
@@ -415,6 +425,7 @@ export function MailboxView({
             start={{ kind: 'answer', ...answering }}
             fromOptions={compose.fromOptions}
             signatures={compose.signatures}
+            fromMismatch={compose.fromMismatch}
             layout="panel"
             onClose={closeWindow}
             onChanged={changed}

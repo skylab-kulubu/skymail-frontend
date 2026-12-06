@@ -231,11 +231,18 @@ export function isFailure<T extends object>(value: T | Failure): value is Failur
 
 /**
  * Whether one of the caller's sends went out from another address than it
- * asked for (GET /v1/me/sends?state=from_mismatch): the writing window says
- * so for good (ticket 15's alarm). False when it cannot be read.
+ * asked for (state=from_mismatch): every writing window says so for good
+ * (ticket 15's alarm, SPEC §7.1), the page's and the panel's beside a list.
+ * The caller's own sends, as info@ and from their address alike: GET
+ * /v1/me/sends with an active address, GET /v1/team/sends for YK without
+ * one (ticket 18). False when it cannot be read, or for someone who writes
+ * nowhere.
  */
-export async function hasFromMismatch(): Promise<boolean> {
-  const token = await sessionToken();
-  const page = await callBackend<{ items?: unknown[] | null }>(backendUrl(), '/v1/me/sends?state=from_mismatch&page_size=1', token?.accessToken);
+export const hasFromMismatch = cache(async (): Promise<boolean> => {
+  const access = await pageAccess();
+  if (!access) return false;
+  const base = can(access, 'ownMail') ? '/v1/me' : can(access, 'teamWrite') ? '/v1/team' : null;
+  if (!base) return false;
+  const page = await call<{ items?: unknown[] | null }>(`${base}/sends?state=from_mismatch&page_size=1`);
   return page.ok && Array.isArray(page.data.items) && page.data.items.length > 0;
-}
+});
