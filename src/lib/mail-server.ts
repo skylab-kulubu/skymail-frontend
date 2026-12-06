@@ -17,6 +17,7 @@ import {
 } from '@/lib/api/mail';
 import { sessionToken } from '@/lib/auth/server-token';
 import { draftFrom, draftListFrom, draftSummary, type Draft } from '@/lib/drafts';
+import { notificationModeFrom, type NotificationMode } from '@/lib/notifications';
 import { backendDraftsPath, backendListPath, PAGE_SIZE, type MailQuery } from '@/lib/mail-query';
 import { backendUrl } from '@/lib/runtime-config';
 import { signatureHtml, signaturesByAddress } from '@/lib/signatures';
@@ -110,17 +111,34 @@ export async function loadSignatures(withTeam: boolean): Promise<Record<string, 
 }
 
 /**
- * The signatures Ayarlar edits: the person's own (with an active address)
- * and info@'s (YK). One that cannot be read shows empty.
+ * What Ayarlar shows: the person's own signature and new mail notices (with
+ * an active address) and info@'s signature (YK). A value that cannot be read
+ * is null, never empty: the screen says so and offers no save, so a failed
+ * read never overwrites what is kept.
  */
-export async function loadSignatureSettings(): Promise<{ own: { address: string; html: string } | null; team: string | null }> {
+export type SettingsData = Readonly<{
+  own: Readonly<{ address: string; signature: string | null; notification: NotificationMode | null }> | null;
+  team: Readonly<{ signature: string | null }> | null;
+}>;
+
+export async function loadSettings(): Promise<SettingsData> {
   const access = await pageAccess();
   if (!access) return { own: null, team: null };
   const address = can(access, 'ownMail') && access.address ? access.address.address : null;
-  const [mine, team] = await Promise.all([address ? call<unknown>('/v1/me/signature') : null, can(access, 'teamWrite') ? call<unknown>('/v1/team/signature') : null]);
+  const [mine, notification, team] = await Promise.all([
+    address ? call<unknown>('/v1/me/signature') : null,
+    address ? call<unknown>('/v1/me/notification-preference') : null,
+    can(access, 'teamWrite') ? call<unknown>('/v1/team/signature') : null,
+  ]);
   return {
-    own: address ? { address, html: mine?.ok ? signatureHtml(mine.data) : '' } : null,
-    team: team ? (team.ok ? signatureHtml(team.data) : '') : null,
+    own: address
+      ? {
+          address,
+          signature: mine?.ok ? signatureHtml(mine.data) : null,
+          notification: notification?.ok ? notificationModeFrom(notification.data) : null,
+        }
+      : null,
+    team: team ? { signature: team.ok ? signatureHtml(team.data) : null } : null,
   };
 }
 
@@ -169,13 +187,14 @@ export const loadTeamCounts = cache(async (): Promise<BackendCounts | null> => {
 /**
  * Whom a message of the team box may be given to (Ata): the active club
  * addresses with their owners' names (GET /v1/addresses?state=active). YK
- * only; empty when they cannot be read.
+ * only (empty for anyone else); null when they cannot be read, which Ata
+ * says apart from a list that is empty.
  */
-export async function loadAssignable(): Promise<Assignee[]> {
+export async function loadAssignable(): Promise<Assignee[] | null> {
   const access = await pageAccess();
   if (!access || !can(access, 'teamWrite')) return [];
   const result = await call<unknown>('/v1/addresses?state=active');
-  return result.ok ? assigneesFrom(result.data) : [];
+  return result.ok ? assigneesFrom(result.data) : null;
 }
 
 /**

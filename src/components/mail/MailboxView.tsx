@@ -53,8 +53,8 @@ export type MailboxCompose = Readonly<{
   fromMismatch?: boolean;
 }>;
 
-/** "Ata" in the team box (YK): the active addresses to choose from and the server action that saves the choice. */
-export type MailboxAssign = Readonly<{ people: readonly Assignee[]; save: (plan: AssignmentPlan) => Promise<AssignOutcome> }>;
+/** "Ata" in the team box (YK): the active addresses to choose from (null: they could not be read) and the server action that saves the choice. */
+export type MailboxAssign = Readonly<{ people: readonly Assignee[] | null; save: (plan: AssignmentPlan) => Promise<AssignOutcome> }>;
 
 /** The team box's filter of where a message came, as the toolbar offers it. */
 const SOURCE_OPTIONS = [
