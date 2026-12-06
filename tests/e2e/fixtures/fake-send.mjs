@@ -41,6 +41,7 @@ const records = new Map(); // `${sub} ${key}` -> record
 const bySub = new Map(); // sub -> records, newest first
 const drafts = new Map(); // sub -> Map(id -> draft)
 const signatures = new Map(); // sub or "team" -> html
+const notificationModes = new Map(); // sub -> { mode, updated_at }
 let nextDraft = 500;
 
 function readBody(req) {
@@ -193,6 +194,27 @@ export function sendRoute(req, res, url, sub, address, { json, box, base = "/v1/
     return true;
   }
 
+  // New mail notices (ticket 19): daily until chosen otherwise.
+  if (base === "/v1/me" && rest === "/notification-preference") {
+    if (req.method === "GET") return json(res, 200, notificationModes.get(sub) ?? { mode: "daily" }), true;
+    if (req.method === "PUT") {
+      readBody(req).then((raw) => {
+        let mode;
+        try {
+          mode = JSON.parse(raw.toString("utf8") || "{}").mode;
+        } catch {
+          mode = undefined;
+        }
+        if (!["daily", "instant", "off"].includes(mode)) return problem(json, res, 400, "notification_preference.bad_request");
+        const kept = { mode, updated_at: now() };
+        notificationModes.set(sub, kept);
+        draftLog.push({ sub, action: "notification", mode });
+        json(res, 200, kept);
+      });
+      return true;
+    }
+  }
+
   if (rest === "/signature") {
     if (req.method === "GET") return json(res, 200, { html: signatures.get(sub) ?? "" }), true;
     if (req.method === "PUT") {
@@ -340,7 +362,9 @@ export function sendRoute(req, res, url, sub, address, { json, box, base = "/v1/
 }
 
 /** GET/PUT /v1/team/signature: YK edits it, DK reads it. */
-export function teamSignatureRoute(req, res, roles, { json }) {
+export function teamSignatureRoute(req, res, roles, { json, unreadable = false }) {
+  // A read that fails (session.ts ykFirst): Ayarlar must offer no save over it.
+  if (req.method === "GET" && unreadable) return json(res, 503, { code: "server.unavailable", status: 503 });
   if (req.method === "GET" && (roles.includes("skymail:manage") || roles.includes("skymail:read"))) return json(res, 200, { html: signatures.get("team") ?? "" });
   if (req.method !== "PUT" || !roles.includes("skymail:manage")) return json(res, 403, { code: "server.forbidden", status: 403 });
   readBody(req).then((raw) => {

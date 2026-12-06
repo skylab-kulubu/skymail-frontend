@@ -49,6 +49,15 @@ export function PersonMissing() {
   );
 }
 
+/** DK opened an address holder's drafts by their address: personal drafts are theirs alone (SPEC §7.3). */
+export function PersonDraftsHidden() {
+  return (
+    <Centered>
+      <StateCard icon={Lock} level={2} title="Kişisel taslaklar yalnız sahibine görünür." />
+    </Centered>
+  );
+}
+
 /** A page the person may not open, reached by its address. */
 export function NoAccessHere() {
   return (
@@ -72,6 +81,15 @@ function SignOutButton() {
 export function ForbiddenPage() {
   return (
     <ErrorScenePage kind="forbidden" variant="B" title="SkyMail'e erişimin yok" description="Kulüp adresi ya da SkyMail yetkisi olmayan hesap giremez.">
+      <SignOutButton />
+    </ErrorScenePage>
+  );
+}
+
+/** SkyMail is open to its pilot users only (403 pilot.closed): not a missing role or address. */
+export function PilotClosedPage() {
+  return (
+    <ErrorScenePage kind="forbidden" variant="C" title="SkyMail şu an deneme kullanımında" description="Açılınca giriş yapabileceksin.">
       <SignOutButton />
     </ErrorScenePage>
   );
