@@ -29,6 +29,7 @@ import {
   newNonce,
 } from "@/lib/content-security-policy";
 import { sessionCookieName } from "@/lib/settings";
+import { profilePictureOrigin } from "@/lib/shell-env";
 
 type Proxy = (request: NextRequest, event: NextFetchEvent) => Promise<Response>;
 
@@ -47,6 +48,7 @@ function withContentSecurityPolicy(request: NextRequest): Response {
     // Auth.js has already put AUTH_URL's origin on the request when it is set.
     https: request.nextUrl.protocol === "https:",
     issuer: process.env.KEYCLOAK_ISSUER,
+    pictureOrigin: profilePictureOrigin(),
   });
 
   const headers = new Headers(request.headers);

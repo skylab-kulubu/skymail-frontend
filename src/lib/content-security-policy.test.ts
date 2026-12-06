@@ -24,6 +24,7 @@ const PRODUCTION: PolicyInput = {
   development: false,
   https: true,
   issuer: "https://e.yildizskylab.com/realms/e-skylab",
+  pictureOrigin: "https://cdn.yildizskylab.com",
 };
 
 function directives(policy: string): Map<string, string[]> {
@@ -66,9 +67,18 @@ describe("the policy", () => {
     assert.deepEqual(policy.get("form-action"), ["'self'", "https://e.yildizskylab.com"]);
   });
 
-  it("loads images and fonts only from itself", () => {
-    assert.deepEqual(policy.get("img-src"), ["'self'", "data:", "blob:"]);
+  it("loads fonts only from itself, and images from itself and the photos' CDN alone", () => {
+    assert.deepEqual(policy.get("img-src"), ["'self'", "data:", "blob:", "https://cdn.yildizskylab.com"]);
     assert.deepEqual(policy.get("font-src"), ["'self'", "data:"]);
+  });
+
+  it("opens img-src to the photos' origin only, never to a path or a bad setting", () => {
+    const sandbox = directives(contentSecurityPolicy({ ...PRODUCTION, pictureOrigin: "https://sandbox-cdn.yildizskylab.com/images/x" }));
+    assert.deepEqual(sandbox.get("img-src"), ["'self'", "data:", "blob:", "https://sandbox-cdn.yildizskylab.com"]);
+    for (const pictureOrigin of [undefined, "", "javascript:alert(1)", "cdn.yildizskylab.com"]) {
+      const bare = directives(contentSecurityPolicy({ ...PRODUCTION, pictureOrigin }));
+      assert.deepEqual(bare.get("img-src"), ["'self'", "data:", "blob:"], String(pictureOrigin));
+    }
   });
 
   it("holds a mail body's remote images out even once the reader allows them (SPEC §6.6)", () => {
@@ -78,6 +88,7 @@ describe("the policy", () => {
     const page = policy.get("img-src")!;
     const frame = directives(framePolicy()).get("img-src")!;
     // The frame alone keeps them out too: a report-only page policy (CSP_MODE) blocks nothing.
+    // The photos' CDN the page opens to is not the frame's: a body cannot load from it either.
     assert.deepEqual(frame, ["'self'", "data:", "blob:"]);
     assert.deepEqual(frame.filter((source) => page.includes(source)), ["'self'", "data:", "blob:"]);
     // Frames come from this origin only; the body's srcdoc frame is this document's own.
