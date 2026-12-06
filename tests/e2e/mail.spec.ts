@@ -151,6 +151,11 @@ test("search and filters live in the address and survive a reload", async ({ pag
 
   await page.goto("/inbox?q=yokboyle");
   await expect(page.getByRole("heading", { name: "Eşleşen ileti yok" })).toBeVisible();
+
+  // Bitiş is inclusive: the same day as Başlangıç is that day's mail, not none.
+  await page.goto("/inbox?after=2026-12-03&until=2026-12-03");
+  await expect(list(page).getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByText("Bitiş: 3 Ara 2026")).toBeVisible();
 });
 
 test("the person files, stars and empties the trash; every change is a POST of their own", async ({ page, signIn }) => {
@@ -208,6 +213,12 @@ test("DK reads an address holder's mail: no write control, nothing marked read, 
   await page.reload();
   await expect(list(page).locator('[data-unread]')).toHaveCount(2);
   expect((await backendLog(page)).changes.filter((c) => c.sub === PROFILES.dk.sub)).toEqual([]);
+
+  // Personal drafts are their owner's alone: not in DK's menu, said so by their address.
+  await expect(page.locator(`a[href="/people/${KAGAN}/drafts"]`)).toHaveCount(0);
+  await expect(page.locator(`a[href="/people/${KAGAN}/sent"]`)).toHaveCount(1);
+  await page.goto(`/people/${KAGAN}/drafts`);
+  await expect(page.getByRole("heading", { name: "Kişisel taslaklar yalnız sahibine görünür." })).toBeVisible();
 
   await page.goto(`/people/${KAGAN}/trash`);
   await row(page, "Gizlenen ileti").click();

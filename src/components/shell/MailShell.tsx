@@ -49,6 +49,9 @@ type ShellProps = Readonly<{
 
 const boxHref = (box: MailBox, view: MailView) => viewHref({ kind: box }, view);
 
+/** DK's views of an address holder: theirs but the drafts, which are their own alone (SPEC §7.3). */
+const PERSON_VIEWS = BOX_VIEWS.personal.filter(({ view }) => view !== 'drafts');
+
 function ShellSidebar({
   access,
   people,
@@ -81,7 +84,7 @@ function ShellSidebar({
             <SidebarItem href="/people" label="Kişi listesi" icon={Users} active={location?.page === 'people'} />
             {person && location?.page === 'view' ? (
               <SidebarItem href={viewHref({ kind: 'person', sub: person }, 'inbox')} label={personLabel(person, people)} icon={UserRound}>
-                {BOX_VIEWS.personal.map(({ view, label, icon }) => (
+                {PERSON_VIEWS.map(({ view, label, icon }) => (
                   <SidebarItem
                     key={view}
                     href={viewHref({ kind: 'person', sub: person }, view)}
