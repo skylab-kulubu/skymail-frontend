@@ -51,6 +51,20 @@ describe('the capability list', () => {
     assert.equal(can(dkHolder, 'addressWrite'), false);
   });
 
+  it('gives ADMIN (skymail:addresses) Adresler to change and no mail (Yusuf, 2026-12-06)', () => {
+    const admin = accessOf({ roles: [ROLE.addresses], address: null });
+    assert.deepEqual(admin.capabilities, ['addresses', 'addressWrite']);
+    assert.equal(hasAccess(admin), true);
+    for (const scope of [{ kind: 'personal' }, { kind: 'team' }, { kind: 'person', sub: 's' }] as const) {
+      assert.equal(canRead(admin, scope), false);
+      assert.equal(canWrite(admin, scope), false);
+    }
+    // YK keeps the same capabilities with both roles.
+    assert.deepEqual(accessOf({ roles: [ROLE.use, ROLE.manage, ROLE.addresses], address: ACTIVE }).capabilities, yk.capabilities);
+    // DK with skymail:addresses changes the addresses and still reads.
+    assert.equal(can(accessOf({ roles: [ROLE.read, ROLE.addresses], address: null }), 'addressWrite'), true);
+  });
+
   it('has nothing for someone with neither a role nor an address', () => {
     assert.deepEqual(nobody.capabilities, []);
     assert.equal(hasAccess(nobody), false);
