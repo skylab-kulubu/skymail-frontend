@@ -32,6 +32,15 @@ const KAGAN = "kagan.kivanc@yildizskylab.com";
 const ALI = "ali.veli@yildizskylab.com";
 const AYSE = "ayse.yilmaz@yildizskylab.com";
 
+test("Ata says when the active addresses cannot be read, apart from a list that is empty", async ({ page, signIn }) => {
+  // ykFirst's read of the active addresses fails (fake-backend.mjs); thread 204 is already read, so opening it changes nothing.
+  await signIn("ykFirst");
+  await page.goto("/team/assigned?thread=204");
+  await pane(page).getByRole("button", { name: "Ata", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Ata" });
+  await expect(dialog.getByRole("alert").filter({ hasText: "Etkin adresler okunamadı." })).toBeVisible();
+});
+
 test("YK reads Açık with its filter, why each message came and whom it was given to", async ({ page, signIn }) => {
   await signIn("yk");
   await page.goto("/team/open");

@@ -36,6 +36,11 @@ describe('who the caller is, from /v1/me and /v1/me/address', () => {
 
   it('gives the 403 page to someone with neither a role nor an address', () => {
     assert.deepEqual(accessOutcome(fail('forbidden', 403), fail('forbidden', 403)), { kind: 'forbidden' });
+    // The pilot gate is said apart, whatever role the token carries; any other 403 code stays the 403 page.
+    const pilot = { ...fail('forbidden', 403), code: 'pilot.closed' };
+    assert.deepEqual(accessOutcome(pilot, pilot), { kind: 'pilotClosed' });
+    assert.deepEqual(accessOutcome(fail('forbidden', 403), pilot), { kind: 'pilotClosed' });
+    assert.deepEqual(accessOutcome({ ...fail('forbidden', 403), code: 'server.forbidden' }, fail('notFound', 404)), { kind: 'forbidden' });
     assert.deepEqual(accessOutcome(fail('forbidden', 403), fail('notFound', 404)), { kind: 'forbidden' });
   });
 

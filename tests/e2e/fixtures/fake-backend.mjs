@@ -10,7 +10,8 @@
 //    changes them ("Adresler", fake-addresses below): confirm-exchange,
 //    DELETE (pending), release, release-question, request-removal,
 //    confirm-removed, POST /v1/addresses (given back, or a new one given:
-//    "Adres ver", with GET /v1/members and POST /v1/addresses/suggestions),
+//    "Adres ver", with GET /v1/members, GET /v1/members/yk and
+//    POST /v1/addresses/suggestions),
 //    exchange-plan, exchange-retry (auto mode's failed command), and
 //    POST /v1/team/reassign, …/{id}/revoke and GET /v1/team/reassignments
 //    (YK and DK; REASSIGNMENTS). The rows marked `e2eOnly` are
@@ -31,8 +32,10 @@
 //    /v1/people/{sub}/… and every write there is 403. GET /v1/people lists
 //    the active addresses to DK.
 //  - Writing (fake-send.mjs): POST /v1/me/messages, replies and forwards,
-//    drafts, GET /v1/me/sends and /v1/me/sends/{id}, the signature, for the
-//    holder of an active address; GET/PUT /v1/team/signature for YK (DK reads).
+//    drafts, GET /v1/me/sends and /v1/me/sends/{id}, the signature and
+//    GET/PUT /v1/me/notification-preference, for the holder of an active
+//    address; GET/PUT /v1/team/signature for YK (DK reads; ykFirst's read
+//    fails, 503).
 //  - POST /realms/e2e/protocol/openid-connect/logout ends a session from the
 //    server (the back channel): the client must be skymail with the e2e
 //    secret; the refresh token's person is written down (logouts).
@@ -81,6 +84,13 @@ const MEMBERS = [
   { sub: "8b7c6d5e-4f3a-4b2c-9d1e-0f9a8b7c6d5e", given_name: "Gülay", family_name: "Şahin", in_yk: true, school_email: null },
   { sub: "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12", given_name: "Ayşe", family_name: "Yılmaz", in_yk: true, school_email: "a***@std.yildiz.edu.tr" },
 ];
+// Who core has in YK (GET /v1/members/yk, as skymail-backend answers it):
+// the ones who may be given an address; those holding one are left out.
+const YK_MEMBERS = [
+  { sub: "8b7c6d5e-4f3a-4b2c-9d1e-0f9a8b7c6d5e", given_name: "Gülay", family_name: "Şahin" },
+  { sub: "7e6d5c4b-3a2f-4e1d-8c0b-9a8f7e6d5c4b", given_name: "Bora", family_name: "Yıldız" },
+  { sub: "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12", given_name: "Ayşe", family_name: "Yılmaz" },
+];
 const TR = { ç: "c", ğ: "g", ı: "i", ö: "o", ş: "s", ü: "u" };
 /** A name's words as skymail-backend folds them (Turkish letters to ASCII). */
 const fold = (text) => text.toLocaleLowerCase("tr-TR").replace(/[çğıöşü]/g, (c) => TR[c]).normalize("NFD").replace(/\p{Mn}/gu, "").split(/[^a-z0-9]+/).filter(Boolean);
@@ -119,9 +129,14 @@ function caller(req, res) {
   return { c, roles: ROLES.filter((role) => c.resource_access?.skymail?.roles?.includes(role)) };
 }
 
+// session.ts pilotOut: not on the pilot list; the gate answers before any route.
+const PILOT_OUT = "1f2e3d4c-5b6a-4978-8a6b-5c4d3e2f1a0b";
+const pilotClosed = (res) => send(res, 403, { "Content-Type": "application/problem+json" }, JSON.stringify({ type: "about:blank", title: "Forbidden", status: 403, code: "pilot.closed" }));
+
 function me(req, res) {
   const who = caller(req, res);
   if (!who) return;
+  if (who.c.sub === PILOT_OUT) return pilotClosed(res);
   const { c, roles } = who;
   if (roles.length === 0) {
     json(res, 403, { code: "server.forbidden", status: 403 });
@@ -133,6 +148,7 @@ function me(req, res) {
 function myAddress(req, res) {
   const who = caller(req, res);
   if (!who) return;
+  if (who.c.sub === PILOT_OUT) return pilotClosed(res);
   const row = ADDRESSES.find((a) => a.owner_sub === who.c.sub && (a.state === "active" || a.state === "pending"));
   if (row) return json(res, 200, shown(row));
   if (who.roles.includes("skymail:use")) return json(res, 404, { code: "address.not_assigned", status: 404 });
@@ -145,8 +161,10 @@ function addresses(req, res, url) {
   if (!who.roles.includes("skymail:manage") && !who.roles.includes("skymail:read")) {
     return json(res, 403, { code: "server.forbidden", status: 403 });
   }
-  // session.ts ykFirst: a SkyMail that has given no address yet.
-  if (who.c.sub === "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a") return json(res, 200, []);
+  // session.ts ykFirst: a SkyMail that has given no address yet; Ata's list of the active ones cannot be read (503).
+  if (who.c.sub === "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a") {
+    return url.searchParams.get("state") === "active" ? json(res, 503, { code: "server.unavailable", status: 503 }) : json(res, 200, []);
+  }
   const states = url.searchParams.get("state")?.split(",");
   json(res, 200, ADDRESSES.filter((a) => !states || states.includes(a.state)).map(shown));
 }
@@ -334,6 +352,24 @@ function mailAccess(req, res, url) {
   json(res, 200, { items, page, page_size: size, has_more: MAIL_ACCESS.length > page * size });
 }
 
+/** GET /v1/members/yk: YK without a pending or active address, for "Adres ver" (YK's alone). */
+function ykWithoutAddress(req, res) {
+  const who = caller(req, res);
+  if (!who) return;
+  if (!who.roles.includes("skymail:manage")) {
+    log.denied.push({ sub: who.c.sub, method: req.method, path: "/v1/members/yk" });
+    return json(res, 403, { code: "server.forbidden", status: 403 });
+  }
+  const held = (sub) => ADDRESSES.some((a) => a.owner_sub === sub && (a.state === "active" || a.state === "pending"));
+  json(
+    res,
+    200,
+    YK_MEMBERS.filter((m) => !held(m.sub))
+      .map((m) => ({ ...m, name: `${m.given_name} ${m.family_name}`, in_yk: true, school_email: null, address: null, address_state: null }))
+      .sort((a, b) => a.family_name.localeCompare(b.family_name, "tr")),
+  );
+}
+
 /** /v1/me/… for the holder of an active address; /v1/people/… for DK. */
 function mail(req, res, url) {
   const who = caller(req, res);
@@ -413,13 +449,15 @@ createServer((req, res) => {
   if (req.method === "GET" && url.pathname === "/v1/addresses") return addresses(req, res, url);
   if (req.method === "GET" && url.pathname === "/v1/members") return members(req, res, url);
   if (req.method === "GET" && url.pathname === "/v1/audit/mail-access") return mailAccess(req, res, url);
+  if (req.method === "GET" && url.pathname === "/v1/members/yk") return ykWithoutAddress(req, res);
   if (url.pathname.startsWith("/v1/addresses") || url.pathname.startsWith("/v1/team/reassign")) return addressChange(req, res, url);
   if (req.method === "POST" && req.url === "/realms/e2e/protocol/openid-connect/token") return token(req, res);
   if (req.method === "POST" && req.url === "/realms/e2e/protocol/openid-connect/logout") return logout(req, res);
   if (req.method === "GET" && url.pathname === "/__log") return json(res, 200, { ...log, sends: sendLog, drafts: draftLog, logouts });
   if (url.pathname === "/v1/team/signature") {
     const who = caller(req, res);
-    return who ? teamSignatureRoute(req, res, who.roles, { json }) : undefined;
+    // ykFirst's read of info@'s signature fails: Ayarlar's unread state.
+    return who ? teamSignatureRoute(req, res, who.roles, { json, unreadable: who.c.sub === "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a" }) : undefined;
   }
   if (url.pathname.startsWith("/v1/team/")) {
     const who = caller(req, res);
