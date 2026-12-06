@@ -39,6 +39,10 @@
 //  - POST /realms/e2e/protocol/openid-connect/logout ends a session from the
 //    server (the back channel): the client must be skymail with the e2e
 //    secret; the refresh token's person is written down (logouts).
+//  - GET /v1/users/me/shell answers as core does (SHELLS): the apps the
+//    person may open and their photo. A person not in SHELLS gets 401, as
+//    from core while the skymail client's token lacks core's audience;
+//    ykFirst gets 503 (core down). Both leave the shell as before.
 //  - GET /__log (the tests only): the changes made, the most remote images
 //    fetched at once, every send request and every change of a draft.
 //  - GET /healthz answers 204. Nothing else exists.
@@ -96,6 +100,42 @@ const TR = { ç: "c", ğ: "g", ı: "i", ö: "o", ş: "s", ü: "u" };
 const fold = (text) => text.toLocaleLowerCase("tr-TR").replace(/[çğıöşü]/g, (c) => TR[c]).normalize("NFD").replace(/\p{Mn}/gu, "").split(/[^a-z0-9]+/).filter(Boolean);
 const RESERVED = ["info", "admin", "postmaster", "yk", "dk", "mail", "bildirim", "kvkk"];
 const CLUB = /^[a-z0-9]+([.-][a-z0-9]+)*@yildizskylab\.com$/;
+
+// core's GET /v1/users/me/shell, by person (session.ts PROFILES): the
+// catalog's rows (core config/shell-apps.json) each may open, and the photo.
+const APP = {
+  admin: { id: "admin", name: "Yönetim", description: "Üyeler ve etkinlikler", icon: "shield-check", url: "https://admin.yildizskylab.com" },
+  forms: { id: "forms", name: "Forms", description: "Formlar ve başvurular", icon: "clipboard-list", url: "https://forms.yildizskylab.com/admin" },
+  notify: { id: "notify", name: "Notify", description: "E-posta ve bildirim gönderimi", icon: "send", url: "https://notify.yildizskylab.com" },
+  mail: { id: "mail", name: "Mail", description: "Kulüp e-postası", icon: "mail", url: "https://mail.yildizskylab.com" },
+  account: { id: "account", name: "Hesap merkezi", description: "Profil, giriş ve güvenlik", icon: "circle-user", url: "https://my.yildizskylab.com" },
+};
+const PHOTO = (name) => ({ url: `https://cdn.example.test/images/${name}/card.jpg` });
+const SHELLS = {
+  // yk: everything, with a photo.
+  "4c2a9e17-5b3d-4f60-8a21-7e9d0c3b5f12": { apps: [APP.admin, APP.forms, APP.notify, APP.mail, APP.account], profilePicture: PHOTO("ayse") },
+  // ykNoAddress: no photo.
+  "2b7e4a90-1c3d-4e5f-8a6b-9c0d1e2f3a4b": { apps: [APP.admin, APP.notify, APP.mail, APP.account], profilePicture: null },
+  // dk: the panel and Mail, a photo.
+  "6f3b8d21-9a4c-4e7f-b2d0-3c8e5a1f7b64": { apps: [APP.admin, APP.mail, APP.account], profilePicture: PHOTO("zeynep") },
+  // member (an address, no role): Mail and the account center.
+  "8d0f5c2e-6b1a-4c3e-9f27-5a1d3b7e9c41": { apps: [APP.mail, APP.account], profilePicture: PHOTO("ali") },
+  // waiting (address still pending, so no clubEmail yet): core leaves Mail out.
+  "3c5e7a9b-2d4f-4b6a-8c0e-1a3b5c7d9e2f": { apps: [APP.account], profilePicture: null },
+  // pilotOut: Mail alone, the plain brand.
+  "1f2e3d4c-5b6a-4978-8a6b-5c4d3e2f1a0b": { apps: [APP.mail], profilePicture: null },
+};
+const YK_FIRST = "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a";
+
+/** GET /v1/users/me/shell, as core answers a person's token. */
+function shell(req, res) {
+  const c = claims(req.headers.authorization);
+  if (!c?.sub || (typeof c.exp === "number" && c.exp * 1000 < Date.now())) return json(res, 401, { code: "server.unauthorized", status: 401 });
+  if (c.sub === YK_FIRST) return json(res, 503, { code: "server.unavailable", status: 503 });
+  const answer = SHELLS[c.sub];
+  if (!answer) return json(res, 401, { code: "server.unauthorized", status: 401 });
+  res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "private, max-age=60" }).end(JSON.stringify(answer));
+}
 
 /** A row as the backend shows it: without the fake's own marks. */
 const shown = ({ e2eOnly, ...row }) => row;
@@ -446,6 +486,7 @@ createServer((req, res) => {
   if (req.method === "GET" && req.url === "/healthz") return void res.writeHead(204).end();
   if (req.method === "GET" && req.url === "/v1/me") return me(req, res);
   if (req.method === "GET" && req.url === "/v1/me/address") return myAddress(req, res);
+  if (req.method === "GET" && req.url === "/v1/users/me/shell") return shell(req, res);
   if (req.method === "GET" && url.pathname === "/v1/addresses") return addresses(req, res, url);
   if (req.method === "GET" && url.pathname === "/v1/members") return members(req, res, url);
   if (req.method === "GET" && url.pathname === "/v1/audit/mail-access") return mailAccess(req, res, url);

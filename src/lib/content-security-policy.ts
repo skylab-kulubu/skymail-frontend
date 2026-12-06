@@ -14,7 +14,10 @@
  * its own and inherits this one: images there load only from this origin
  * (the cid: path and the backend's image proxy, ticket 23), so a sender's
  * remote image never reaches the reader's browser directly, even after
- * "Görselleri göster" (SPEC §6.6). img-src is not opened outward.
+ * "Görselleri göster" (SPEC §6.6). img-src opens outward to one origin
+ * alone: the media CDN the account button's photo comes from (core's public
+ * media, src/lib/shell-apps.ts). The mail frame's own policy does not list it,
+ * so a mail body still cannot load from there.
  *
  * The policy blocks by default; `CSP_MODE=report-only` sends it as
  * Content-Security-Policy-Report-Only instead (to diagnose). X-Frame-Options (next.config.ts) keeps
@@ -64,17 +67,20 @@ export type PolicyInput = Readonly<{
   https: boolean;
   /** The Keycloak realm sign-in and sign-out go to (KEYCLOAK_ISSUER). */
   issuer?: string;
+  /** The media CDN the person's photo loads from (shell-apps.ts profilePictureOrigin). */
+  pictureOrigin?: string;
 }>;
 
-export function contentSecurityPolicy({ nonce, mode, development, https, issuer }: PolicyInput): string {
+export function contentSecurityPolicy({ nonce, mode, development, https, issuer, pictureOrigin }: PolicyInput): string {
   const keycloak = originOf(issuer);
+  const pictures = originOf(pictureOrigin);
   const sources = (...list: (string | null | false)[]) => list.filter(Boolean).join(" ");
 
   return [
     "default-src 'self'",
     sources("script-src 'self'", `'nonce-${nonce}'`, "'strict-dynamic'", development && "'unsafe-eval'"),
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
+    sources("img-src 'self' data: blob:", pictures),
     "font-src 'self' data:",
     sources("connect-src 'self'", development && "ws:"),
     "object-src 'none'",

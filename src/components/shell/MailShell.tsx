@@ -4,7 +4,8 @@
  * SkyMail's frame (ticket 22): skylcn-ui's AppShell with the mail menu on the
  * left, the place and "Salt okur" in the header, and search, "Yeni posta" and
  * the account at the top right. Every choice of what to draw comes from
- * src/lib/access.ts.
+ * src/lib/access.ts; the app launcher in the brand and the account's photo
+ * from core (src/lib/shell-apps.ts).
  */
 import {
   AppShell,
@@ -12,7 +13,6 @@ import {
   Badge,
   buttonVariants,
   SearchInput,
-  SidebarBrand,
   SidebarContent,
   SidebarItem,
   SidebarSection,
@@ -28,9 +28,11 @@ import type { MailBox, MailView } from '@/components/mail/types';
 import { can, type Access } from '@/lib/access';
 import type { Person, ShellUser } from '@/lib/access-outcome';
 import { locate, searchPath, viewHref, type MailLocation } from '@/lib/mail-routes';
+import { NO_SHELL, type ShellApp } from '@/lib/shell-apps';
 import { isReadOnlyPlace, locationTitle, personLabel } from './shell-labels';
 import { NavigationPending } from './NavigationPending';
 import { OfflineNotice } from './OfflineNotice';
+import { ShellBrand } from './ShellBrand';
 import { UserMenu } from './UserMenu';
 
 type ShellProps = Readonly<{
@@ -44,6 +46,10 @@ type ShellProps = Readonly<{
   counts?: ViewCounts | null;
   /** Unread conversations per view of the team box (GET /v1/team/counts); null when unknown. */
   teamCounts?: ViewCounts | null;
+  /** The apps core says the person may open (GET /v1/users/me/shell); empty for the plain brand. */
+  apps?: readonly ShellApp[];
+  /** The person's photo on the media CDN; null for initials. */
+  pictureUrl?: string | null;
   children: ReactNode;
 }>;
 
@@ -58,19 +64,21 @@ function ShellSidebar({
   location,
   counts,
   teamCounts,
+  apps,
 }: {
   access: Access;
   people: readonly Person[] | null;
   location: MailLocation | null;
   counts: ViewCounts | null;
   teamCounts: ViewCounts | null;
+  apps: readonly ShellApp[];
 }) {
   const scope = location?.page === 'view' ? location.scope : null;
   const active = location?.page === 'view' && scope && scope.kind !== 'person' ? { box: scope.kind, view: location.view } : undefined;
   const person = scope?.kind === 'person' ? scope.sub : null;
   return (
     <>
-      <SidebarBrand eyebrow="SKY LAB" name="Mail" href="/" />
+      <ShellBrand apps={apps} />
       <SidebarContent>
         {can(access, 'ownMail') ? (
           <MailFolderNav boxes={{ personal: counts ?? {} }} active={active} hrefFor={boxHref} />
@@ -141,17 +149,34 @@ function ComposeLink({ iconOnly = false }: { iconOnly?: boolean }) {
   );
 }
 
-export function MailShell({ access, user, people, accountUrl, counts = null, teamCounts = null, children }: ShellProps) {
+export function MailShell({
+  access,
+  user,
+  people,
+  accountUrl,
+  counts = null,
+  teamCounts = null,
+  apps = NO_SHELL.apps,
+  pictureUrl = null,
+  children,
+}: ShellProps) {
   const pathname = usePathname() || '/';
   const location = locate(pathname);
   const readOnly = isReadOnlyPlace(location, access);
   const composes = can(access, 'compose');
-  const account = <UserMenu name={user.name} email={access.address?.state === 'active' ? access.address.address : user.email} accountUrl={accountUrl} />;
+  const account = (
+    <UserMenu
+      name={user.name}
+      email={access.address?.state === 'active' ? access.address.address : user.email}
+      accountUrl={accountUrl}
+      pictureUrl={pictureUrl}
+    />
+  );
 
   return (
     <AppShell
       storageKey="skymail.sidebar-collapsed"
-      sidebar={<ShellSidebar access={access} people={people} location={location} counts={counts} teamCounts={teamCounts} />}
+      sidebar={<ShellSidebar access={access} people={people} location={location} counts={counts} teamCounts={teamCounts} apps={apps} />}
       header={
         <span className="flex min-w-0 items-center gap-2">
           <span className="truncate text-sm text-secondary-foreground">{locationTitle(location, people)}</span>

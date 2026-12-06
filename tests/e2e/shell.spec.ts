@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { E2E_BACKEND_PORT, E2E_BACKEND_URL } from "./fixtures/env";
+import { E2E_BACKEND_PORT, E2E_BACKEND_URL, E2E_PICTURE_ORIGIN } from "./fixtures/env";
 import { PROFILES } from "./fixtures/session";
 
 /** Every write control the shell or a mail page could draw (bilet 22: DK never gets one). */
@@ -198,4 +198,98 @@ test("a lost connection is said above the page and goes once it is back", async 
   await expect(page.getByRole("status").filter({ hasText: "Bağlantı yok." })).toBeVisible();
   await context.setOffline(false);
   await expect(page.getByText("Bağlantı yok.", { exact: false })).toHaveCount(0);
+});
+
+/** A 1×1 PNG: what the media CDN serves as the fake backend's photos (fake-backend.mjs SHELLS). */
+const PHOTO = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+
+/** Serves the photos (the page fixture aborts every other host). */
+async function serveCdn(page: Page) {
+  await page.route(`${E2E_PICTURE_ORIGIN}/**`, (route) => route.fulfill({ status: 200, contentType: "image/png", body: PHOTO }));
+}
+
+/** The brand at the top of the menu as the app launcher (skylcn-ui SidebarBrand with consoles). */
+const launcher = (page: Page) => menu(page).getByRole("button", { name: "Kulüp konsolları" });
+
+test("YK opens every club app from the brand at the top left, and sees their photo at the top right", async ({ page, signIn }) => {
+  await signIn("yk");
+  await serveCdn(page);
+  const browserCalls: string[] = [];
+  page.on("request", (request) => browserCalls.push(request.url()));
+  await page.goto("/inbox");
+  const account = page.getByRole("button", { name: "Hesap: Ayşe Yılmaz" });
+  // The photo, loaded by the browser from the CDN the policy allows (CSP_MODE=enforce).
+  await expect(account.locator("img")).toHaveAttribute("src", `${E2E_PICTURE_ORIGIN}/images/ayse/card.jpg`);
+  await launcher(page).click();
+  const rows = [
+    [/^Yönetim/, "https://admin.yildizskylab.com"],
+    [/^Forms/, "https://forms.yildizskylab.com/admin"],
+    [/^Notify/, "https://notify.yildizskylab.com"],
+    [/^Hesap merkezi/, "https://my.yildizskylab.com"],
+  ] as const;
+  for (const [name, href] of rows) await expect(page.getByRole("menuitem", { name })).toHaveAttribute("href", href);
+  // Mail is ticked, not linked; the rows keep the catalog's order.
+  const mail = page.getByRole("menuitem", { name: /^Mail/ });
+  await expect(mail).toBeVisible();
+  await expect(mail).not.toHaveAttribute("href", /.*/);
+  await expect(page.getByRole("menuitem")).toHaveText([/^Yönetim/, /^Forms/, /^Notify/, /^Mail/, /^Hesap merkezi/]);
+  await page.keyboard.press("Escape");
+  // The account menu shows the photo too.
+  await account.click();
+  await expect(page.getByRole("menu").locator("img")).toHaveAttribute("src", `${E2E_PICTURE_ORIGIN}/images/ayse/card.jpg`);
+  await page.keyboard.press("Escape");
+  // BFF: core is asked by the server; the browser only fetches the photo.
+  expect(browserCalls.filter((url) => url.includes(`:${E2E_BACKEND_PORT}`) || url.includes("/v1/"))).toEqual([]);
+});
+
+test("an address holder without a role gets Mail and Hesap merkezi", async ({ page, signIn }) => {
+  await signIn("member");
+  await page.goto("/inbox");
+  await launcher(page).click();
+  await expect(page.getByRole("menuitem")).toHaveText([/^Mail/, /^Hesap merkezi/]);
+  await page.keyboard.press("Escape");
+  // The photo is not served here (the page fixture aborts the CDN): initials, never a broken image.
+  await expect(page.getByRole("button", { name: "Hesap: Ali Veli" })).toContainText("AV");
+});
+
+test("Mail takes its catalog place when core leaves it out", async ({ page, signIn }) => {
+  // waiting: the address is still pending, so core does not list Mail yet.
+  await signIn("waiting");
+  await page.goto("/");
+  await launcher(page).click();
+  await expect(page.getByRole("menuitem")).toHaveText([/^Mail/, /^Hesap merkezi/]);
+});
+
+test("DK sees the panel beside Mail, and their photo", async ({ page, signIn }) => {
+  await signIn("dk");
+  await serveCdn(page);
+  await page.goto("/team/open");
+  await expect(page.getByRole("button", { name: "Hesap: Zeynep Arslan" }).locator("img")).toHaveAttribute("src", `${E2E_PICTURE_ORIGIN}/images/zeynep/card.jpg`);
+  await launcher(page).click();
+  await expect(page.getByRole("menuitem")).toHaveText([/^Yönetim/, /^Mail/, /^Hesap merkezi/]);
+});
+
+// dkHolder: core refuses the token (401, as until the skymail client carries core's audience);
+// ykFirst: core is down (503).
+for (const [profile, initials] of [["dkHolder", "KK"], ["ykFirst", "ED"]] as const) {
+  test(`without an answer from core the shell is as before: the plain brand and initials (${profile})`, async ({ page, signIn }) => {
+    await signIn(profile);
+    await serveCdn(page);
+    await page.goto("/");
+    await expect(menu(page).getByRole("link", { name: "SKY LAB Mail" }).first()).toHaveAttribute("href", "/");
+    await expect(launcher(page)).toHaveCount(0);
+    const account = page.getByRole("button", { name: `Hesap: ${PROFILES[profile].name}` });
+    await expect(account).toContainText(initials);
+    await expect(account.locator("img")).toHaveCount(0);
+  });
+}
+
+test("an answer without a photo keeps the launcher and shows initials", async ({ page, signIn }) => {
+  await signIn("ykNoAddress");
+  await serveCdn(page);
+  await page.goto("/");
+  await expect(launcher(page)).toBeVisible();
+  const account = page.getByRole("button", { name: "Hesap: Mert Kaya" });
+  await expect(account).toContainText("MK");
+  await expect(account.locator("img")).toHaveCount(0);
 });
