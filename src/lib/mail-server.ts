@@ -187,13 +187,14 @@ export const loadTeamCounts = cache(async (): Promise<BackendCounts | null> => {
 /**
  * Whom a message of the team box may be given to (Ata): the active club
  * addresses with their owners' names (GET /v1/addresses?state=active). YK
- * only; empty when they cannot be read.
+ * only (empty for anyone else); null when they cannot be read, which Ata
+ * says apart from a list that is empty.
  */
-export async function loadAssignable(): Promise<Assignee[]> {
+export async function loadAssignable(): Promise<Assignee[] | null> {
   const access = await pageAccess();
   if (!access || !can(access, 'teamWrite')) return [];
   const result = await call<unknown>('/v1/addresses?state=active');
-  return result.ok ? assigneesFrom(result.data) : [];
+  return result.ok ? assigneesFrom(result.data) : null;
 }
 
 /**

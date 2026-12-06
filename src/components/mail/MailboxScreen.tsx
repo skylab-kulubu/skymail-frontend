@@ -63,7 +63,7 @@ export async function MailboxScreen({
       // The server actions reach the page only where it may write: /v1/me for one's own box, /v1/team for YK's.
       actions={writes ? (team ? { change: changeTeamState, emptyTrash: emptyTeamTrash } : { change: changeOwnState, emptyTrash: emptyOwnTrash }) : undefined}
       compose={writes && from.length > 0 ? { box, fromOptions: from, signatures: signatures ?? {} } : undefined}
-      assign={writes && team ? { people: assignable ?? [], save: setTeamAssignees } : undefined}
+      assign={writes && team ? { people: assignable ?? null, save: setTeamAssignees } : undefined}
       draft={draft && !isFailure(draft) ? draft : null}
       draftFailure={draft && isFailure(draft) ? draft.status : null}
       messagesPath={`${MAIL_FILE_PREFIX}${base}/messages`}
