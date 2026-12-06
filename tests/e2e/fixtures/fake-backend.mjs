@@ -29,8 +29,10 @@
 //    /v1/people/{sub}/… and every write there is 403. GET /v1/people lists
 //    the active addresses to DK.
 //  - Writing (fake-send.mjs): POST /v1/me/messages, replies and forwards,
-//    drafts, GET /v1/me/sends and /v1/me/sends/{id}, the signature, for the
-//    holder of an active address; GET/PUT /v1/team/signature for YK (DK reads).
+//    drafts, GET /v1/me/sends and /v1/me/sends/{id}, the signature and
+//    GET/PUT /v1/me/notification-preference, for the holder of an active
+//    address; GET/PUT /v1/team/signature for YK (DK reads; ykFirst's read
+//    fails, 503).
 //  - POST /realms/e2e/protocol/openid-connect/logout ends a session from the
 //    server (the back channel): the client must be skymail with the e2e
 //    secret; the refresh token's person is written down (logouts).
@@ -149,8 +151,10 @@ function addresses(req, res, url) {
   if (!who.roles.includes("skymail:manage") && !who.roles.includes("skymail:read")) {
     return json(res, 403, { code: "server.forbidden", status: 403 });
   }
-  // session.ts ykFirst: a SkyMail that has given no address yet.
-  if (who.c.sub === "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a") return json(res, 200, []);
+  // session.ts ykFirst: a SkyMail that has given no address yet; Ata's list of the active ones cannot be read (503).
+  if (who.c.sub === "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a") {
+    return url.searchParams.get("state") === "active" ? json(res, 503, { code: "server.unavailable", status: 503 }) : json(res, 200, []);
+  }
   const states = url.searchParams.get("state")?.split(",");
   json(res, 200, ADDRESSES.filter((a) => !states || states.includes(a.state)).map(shown));
 }
@@ -402,7 +406,8 @@ createServer((req, res) => {
   if (req.method === "GET" && url.pathname === "/__log") return json(res, 200, { ...log, sends: sendLog, drafts: draftLog, logouts });
   if (url.pathname === "/v1/team/signature") {
     const who = caller(req, res);
-    return who ? teamSignatureRoute(req, res, who.roles, { json }) : undefined;
+    // ykFirst's read of info@'s signature fails: Ayarlar's unread state.
+    return who ? teamSignatureRoute(req, res, who.roles, { json, unreadable: who.c.sub === "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a" }) : undefined;
   }
   if (url.pathname.startsWith("/v1/team/")) {
     const who = caller(req, res);

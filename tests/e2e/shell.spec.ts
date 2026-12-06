@@ -172,10 +172,30 @@ test("an address SkyMail does not have is 404, a malformed one never 500", async
   for (const path of ["/open", "/team/inbox", "/people/x/open"]) {
     const response = await page.goto(path);
     expect(response?.status(), path).toBe(404);
+    // In Turkish, inside the shell, with the way back: never Next's English page.
+    await expect(page.getByRole("link", { name: "Ana sayfaya dön" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Adresler" })).toBeVisible();
+    await expect(page.getByText("This page could not be found")).toHaveCount(0);
   }
+  // Outside the shell's pages too.
+  const deep = await page.goto("/yok/boyle/bir/sayfa");
+  expect(deep?.status()).toBe(404);
+  await expect(page.getByRole("link", { name: "Ana sayfaya dön" })).toBeVisible();
   // A segment that is not valid percent-encoding is refused (proxy, 400), never a 500.
   for (const path of ["/people/%E0", "/people/%E0/inbox", "/threads/%E0"]) {
     const response = await page.request.get(path);
     expect(response.status(), path).toBe(400);
   }
+});
+
+test("a lost connection is said above the page and goes once it is back", async ({ page, signIn, context }) => {
+  await signIn("yk");
+  await page.goto("/inbox");
+  await expect(page).toHaveURL(/\/inbox$/);
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByText("Bağlantı yok.", { exact: false })).toHaveCount(0);
+  await context.setOffline(true);
+  await expect(page.getByRole("status").filter({ hasText: "Bağlantı yok." })).toBeVisible();
+  await context.setOffline(false);
+  await expect(page.getByText("Bağlantı yok.", { exact: false })).toHaveCount(0);
 });

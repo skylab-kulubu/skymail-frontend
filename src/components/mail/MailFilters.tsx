@@ -5,7 +5,7 @@ import { useState, type FormEvent } from 'react';
 import { filterCount, type MailQuery } from '@/lib/mail-query';
 
 type Flags = Pick<MailQuery, 'unread' | 'starred' | 'hasAttachments'>;
-type Texts = Record<'from' | 'to' | 'after' | 'before', string>;
+type Texts = Record<'from' | 'to' | 'after' | 'until', string>;
 
 const FLAGS: readonly { key: keyof Flags; label: string }[] = [
   { key: 'unread', label: 'Okunmamış' },
@@ -27,7 +27,7 @@ export function activeFilters(query: MailQuery, change: (next: Partial<MailQuery
   if (query.from) list.push({ key: 'from', label: `Kimden: ${query.from}`, onRemove: () => change({ from: undefined }) });
   if (query.to) list.push({ key: 'to', label: `Kime: ${query.to}`, onRemove: () => change({ to: undefined }) });
   if (query.after) list.push({ key: 'after', label: `Başlangıç: ${dayText(query.after)}`, onRemove: () => change({ after: undefined }) });
-  if (query.before) list.push({ key: 'before', label: `Bitiş: ${dayText(query.before)}`, onRemove: () => change({ before: undefined }) });
+  if (query.until) list.push({ key: 'until', label: `Bitiş: ${dayText(query.until)}`, onRemove: () => change({ until: undefined }) });
   return list;
 }
 
@@ -41,17 +41,17 @@ export type MailFilterButtonProps = Readonly<{
 export function MailFilterButton({ query, onApply }: MailFilterButtonProps) {
   const [open, setOpen] = useState(false);
   const [flags, setFlags] = useState<Flags>({ unread: query.unread, starred: query.starred, hasAttachments: query.hasAttachments });
-  const [texts, setTexts] = useState<Texts>({ from: query.from ?? '', to: query.to ?? '', after: query.after ?? '', before: query.before ?? '' });
+  const [texts, setTexts] = useState<Texts>({ from: query.from ?? '', to: query.to ?? '', after: query.after ?? '', until: query.until ?? '' });
 
   const reset = () => {
     setFlags({ unread: query.unread, starred: query.starred, hasAttachments: query.hasAttachments });
-    setTexts({ from: query.from ?? '', to: query.to ?? '', after: query.after ?? '', before: query.before ?? '' });
+    setTexts({ from: query.from ?? '', to: query.to ?? '', after: query.after ?? '', until: query.until ?? '' });
   };
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const value = (text: string) => text.trim() || undefined;
-    onApply({ ...flags, from: value(texts.from), to: value(texts.to), after: value(texts.after), before: value(texts.before) });
+    onApply({ ...flags, from: value(texts.from), to: value(texts.to), after: value(texts.after), until: value(texts.until) });
     setOpen(false);
   };
 
@@ -85,7 +85,7 @@ export function MailFilterButton({ query, onApply }: MailFilterButtonProps) {
           {text('to', 'Kime')}
           <div className="grid grid-cols-2 gap-2">
             {text('after', 'Başlangıç', 'date')}
-            {text('before', 'Bitiş', 'date')}
+            {text('until', 'Bitiş', 'date')}
           </div>
           <div className="flex justify-end gap-2">
             <Button
@@ -94,7 +94,7 @@ export function MailFilterButton({ query, onApply }: MailFilterButtonProps) {
               variant="ghost"
               onClick={() => {
                 setFlags({ unread: false, starred: false, hasAttachments: false });
-                setTexts({ from: '', to: '', after: '', before: '' });
+                setTexts({ from: '', to: '', after: '', until: '' });
               }}
             >
               Temizle

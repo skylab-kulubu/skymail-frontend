@@ -15,9 +15,13 @@ export type MailQuery = Readonly<{
   /** A sender's or recipient's name or address, or part of it; at most 200 bytes. */
   from?: string;
   to?: string;
-  /** Days in Turkey: after is inclusive, before exclusive. */
+  /**
+   * Days in Turkey, both inclusive (Başlangıç, Bitiş): mail of the day
+   * `until` is in. The backend's `before` is exclusive: the day after is
+   * sent (backendListPath).
+   */
   after?: string;
-  before?: string;
+  until?: string;
   /** From 1. */
   page: number;
   /** The open conversation's id. */
@@ -57,7 +61,15 @@ const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
 function day(params: Params, name: string): string | undefined {
   const value = get(params, name)?.trim();
-  return value && DAY.test(value) ? value : undefined;
+  // A day the calendar has (no 2026-02-30).
+  return value && DAY.test(value) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value) ? value : undefined;
+}
+
+/** The day after `day` (YYYY-MM-DD). */
+export function nextDay(day: string): string {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
 }
 
 /** The view's state from its address; anything malformed is left out, never sent on. */
@@ -74,7 +86,7 @@ export function parseMailQuery(params: Params): MailQuery {
     from: text(params, 'from', 200),
     to: text(params, 'to', 200),
     after: day(params, 'after'),
-    before: day(params, 'before'),
+    until: day(params, 'until'),
     page: Number.isInteger(page) && page >= 1 && page <= 100_000 ? page : 1,
     thread: thread && /^[1-9]\d{0,14}$/.test(thread) ? thread : undefined,
     draft: draft && /^[1-9]\d{0,14}$/.test(draft) ? draft : undefined,
@@ -92,7 +104,7 @@ function filterParams(query: MailQuery): URLSearchParams {
   if (query.from) params.set('from', query.from);
   if (query.to) params.set('to', query.to);
   if (query.after) params.set('after', query.after);
-  if (query.before) params.set('before', query.before);
+  if (query.until) params.set('until', query.until);
   if (query.source) params.set('source', query.source);
   return params;
 }
@@ -130,7 +142,8 @@ export function backendListPath(base: string, view: MailView, query: MailQuery):
   if (query.from) params.set('from', query.from);
   if (query.to) params.set('to', query.to);
   if (query.after) params.set('after', query.after);
-  if (query.before) params.set('before', query.before);
+  // Bitiş is inclusive, the backend's before is not: up to the next day's start.
+  if (query.until) params.set('before', nextDay(query.until));
   if (query.source) params.set('source', query.source);
   params.set('page', String(query.page));
   params.set('page_size', String(PAGE_SIZE));
@@ -139,7 +152,7 @@ export function backendListPath(base: string, view: MailView, query: MailQuery):
 
 /** How many filters are on, search not counted (the filter button's count). */
 export function filterCount(query: MailQuery): number {
-  return [query.unread, query.starred, query.hasAttachments, query.from, query.to, query.after, query.before].filter(Boolean).length;
+  return [query.unread, query.starred, query.hasAttachments, query.from, query.to, query.after, query.until].filter(Boolean).length;
 }
 
 /** The pages of a list of `total` conversations. */
