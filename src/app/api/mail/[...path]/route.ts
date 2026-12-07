@@ -227,7 +227,7 @@ export async function GET(request: NextRequest): Promise<Response> {
     if (value) headers.set(name, value);
   }
   if (!headers.has('content-type')) headers.set('content-type', 'application/octet-stream');
-  // The backend sandboxes every file but a PDF, which only downloads (attachment); none may be framed.
+  // The backend sandboxes every file, a PDF too (it only downloads, as an attachment); none may be framed.
   if (!headers.has('content-security-policy')) headers.set('content-security-policy', "frame-ancestors 'none'");
   return new NextResponse(response.body, { status: 200, headers });
 }
