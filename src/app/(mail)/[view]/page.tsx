@@ -12,7 +12,7 @@ export default async function PersonalView({ params, searchParams }: { params: P
   if (!isPersonalView(view)) notFound();
   const access = await pageAccess();
   if (!access) return null;
-  if (!can(access, 'ownMail')) return can(access, 'ownMailWaiting') ? <AddressNotice address={access.address} /> : <NoAccessHere />;
+  if (!can(access, 'ownMail')) return can(access, 'ownMailWaiting') ? <AddressNotice address={access.address} canGive={can(access, 'addressWrite')} /> : <NoAccessHere />;
   const scope = { kind: 'personal' } as const;
   return (
     <MailboxScreen
