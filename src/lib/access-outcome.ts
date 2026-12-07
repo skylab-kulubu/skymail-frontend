@@ -7,8 +7,12 @@ import type { AddressRow, BackendResult, Me } from '@/lib/api/backend';
 
 export type ShellUser = Readonly<{ name: string | null; email: string | null }>;
 
-/** An address holder DK may open ("Kişiler"), with their name when the backend gives one. */
-export type Person = Readonly<{ sub: string; address: string; name?: string }>;
+/**
+ * An address holder DK may open ("Kişiler"), with their name when the backend
+ * gives one. A former one (`former`) has no active address now: `address` is
+ * the last they had, `until` when it stopped being theirs.
+ */
+export type Person = Readonly<{ sub: string; address: string; name?: string; former?: true; until?: string }>;
 
 export type AccessOutcome =
   | Readonly<{ kind: 'ok'; access: Access; user: ShellUser }>
@@ -52,19 +56,22 @@ export function accessOutcome(me: BackendResult<Me>, address: BackendResult<Addr
 }
 
 /** A row of GET /v1/people (mail.Person); `name` only if the backend sends one. */
-type PersonRow = { sub?: unknown; address?: unknown; name?: unknown };
+type PersonRow = { sub?: unknown; address?: unknown; name?: unknown; former?: unknown; active_until?: unknown };
 
 /**
- * DK's "Kişiler" from GET /v1/people (ticket 14): everyone with an active club
- * address and their holder, by name where there is one, else by address.
+ * DK's "Kişiler" from GET /v1/people?include=former (ticket 14): everyone with
+ * an active club address, then everyone who had one (their mail of that time
+ * stays readable, SPEC §4), each by name where there is one, else by address.
  */
 export function peopleFrom(rows: unknown): Person[] | null {
   if (!Array.isArray(rows)) return null;
   return (rows as PersonRow[])
-    .filter((row): row is { sub: string; address: string; name?: unknown } => typeof row?.sub === 'string' && typeof row.address === 'string')
-    .map((row) => {
+    .filter((row): row is PersonRow & { sub: string; address: string } => typeof row?.sub === 'string' && typeof row.address === 'string')
+    .map((row): Person => {
       const name = typeof row.name === 'string' && row.name.trim() ? row.name.trim() : undefined;
-      return name ? { sub: row.sub, address: row.address, name } : { sub: row.sub, address: row.address };
+      const person = name ? { sub: row.sub, address: row.address, name } : { sub: row.sub, address: row.address };
+      if (row.former !== true) return person;
+      return typeof row.active_until === 'string' ? { ...person, former: true, until: row.active_until } : { ...person, former: true };
     })
-    .sort((a, b) => (a.name ?? a.address).localeCompare(b.name ?? b.address, 'tr'));
+    .sort((a, b) => Number(Boolean(a.former)) - Number(Boolean(b.former)) || (a.name ?? a.address).localeCompare(b.name ?? b.address, 'tr'));
 }
