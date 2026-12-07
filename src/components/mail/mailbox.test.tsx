@@ -136,6 +136,11 @@ describe('a mail view', () => {
     const none = render(<MailboxView {...props({ list: { items: [], total: 0, page: 1, pageSize: 50 }, query: { ...EMPTY_QUERY, q: 'yok' }, conversation: null })} />);
     assert.ok(none.includes('Eşleşen ileti yok'));
     assert.ok(none.includes('Arama: yok'));
+    // The drafts are searched by nothing: a search in the address says nothing there, nor a search box.
+    const drafts = render(<MailboxView {...props({ view: 'drafts', label: 'Taslaklar', path: '/drafts', list: { items: [], total: 0, page: 1, pageSize: 50 }, query: { ...EMPTY_QUERY, q: 'yok' }, conversation: null })} />);
+    assert.ok(!drafts.includes('Arama: yok'));
+    assert.ok(!drafts.includes('Eşleşen ileti yok'));
+    assert.ok(!drafts.includes('Bu görünümde ara'));
   });
 
   it('offers each view the bulk actions that fit it', () => {

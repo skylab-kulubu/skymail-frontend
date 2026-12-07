@@ -263,8 +263,11 @@ test("the file route passes only a message, an attachment or a remote image", as
   expect(message.status()).toBe(200);
   expect(message.headers()["content-security-policy"]).toContain("sandbox");
   expect((await message.json()).html).toContain('data-skymail-remote-src="/api/mail/v1/me/messages/1002/remote-images/0"');
+  // A PDF only downloads, sandboxed as every file (skymail-backend #48), and is never framed (the site's X-Frame-Options).
   const pdf = await page.request.get("/api/mail/v1/me/messages/1002/attachments/AAMkAD-sunum");
-  expect(pdf.headers()["content-security-policy"]).toBe("frame-ancestors 'none'");
+  expect(pdf.headers()["content-security-policy"]).toBe("sandbox");
+  expect(pdf.headers()["content-disposition"]).toMatch(/^attachment;/);
+  expect(pdf.headers()["x-frame-options"]).toBe("DENY");
 });
 
 test("on a phone the list and the conversation take the screen in turn", async ({ page, signIn }) => {

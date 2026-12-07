@@ -94,9 +94,12 @@ export function homePath(access: Access): string {
 }
 
 /**
- * Where the top bar's search goes: the view on screen, with `?q=`; from any
- * other page, the person's first view.
+ * Where the top bar's search goes: the view on screen, with `?q=`; from the
+ * drafts, which are not searched, the box's first view; from any other page,
+ * the person's first view.
  */
 export function searchPath(location: MailLocation | null, access: Access): string {
-  return location?.page === 'view' ? viewHref(location.scope, location.view) : homePath(access);
+  if (location?.page !== 'view') return homePath(access);
+  if (location.view === 'drafts') return viewHref(location.scope, BOX_VIEWS[location.scope.kind === 'team' ? 'team' : 'personal'][0].view);
+  return viewHref(location.scope, location.view);
 }

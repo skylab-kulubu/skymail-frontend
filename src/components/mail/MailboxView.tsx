@@ -315,7 +315,8 @@ export function MailboxView({
     refine({ q: phoneQuery.trim() || undefined });
   };
 
-  const searching = Boolean(query.q) || filterCount(query) > 0;
+  // The drafts list is searched and filtered by nothing (backendDraftsPath): no chip says otherwise.
+  const searching = !drafts && (Boolean(query.q) || filterCount(query) > 0);
   // Why the open conversation is in the team box and whom it was given to: its latest message's hint, every assignee.
   const hint = box === 'team' ? messages?.at(-1)?.hint : undefined;
   const assignedTo = box === 'team' && messages ? assigneesOf(messages) : undefined;
@@ -324,9 +325,13 @@ export function MailboxView({
 
   const toolbar = (
     <>
-      <form role="search" data-mail-search aria-label="Bu görünümde ara" onSubmit={submitPhoneSearch} className="flex min-w-0 flex-1 md:hidden">
-        <SearchInput value={phoneQuery} onValueChange={setPhoneQuery} size="sm" placeholder="Ara" aria-label="Bu görünümde ara" className="w-full" />
-      </form>
+      {drafts ? (
+        <span className="min-w-0 flex-1 md:hidden" />
+      ) : (
+        <form role="search" data-mail-search aria-label="Bu görünümde ara" onSubmit={submitPhoneSearch} className="flex min-w-0 flex-1 md:hidden">
+          <SearchInput value={phoneQuery} onValueChange={setPhoneQuery} size="sm" placeholder="Ara" aria-label="Bu görünümde ara" className="w-full" />
+        </form>
+      )}
       <span className="hidden min-w-0 flex-1 truncate text-sm text-muted-foreground md:block">
         {list ? (list.total === 0 ? '' : drafts ? `${list.items.length} taslak` : `${list.total} konuşma`) : ''}
       </span>
@@ -480,7 +485,7 @@ export function MailboxView({
           icon={Trash2}
           destructive
           title="Çöp boşaltılsın mı?"
-          description="Çöpteki iletiler kalıcı olarak kalkar; geri alınamaz."
+          description="Çöpteki iletiler bu görünümden kalıcı olarak kalkar; geri alınamaz."
           actionLabel="Çöpü boşalt"
           onAction={async () => {
             const outcome = await actions.emptyTrash();
