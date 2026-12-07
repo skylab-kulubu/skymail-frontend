@@ -45,8 +45,10 @@ function PeopleList({ label, heading = false, people }: { label: string; heading
                 <span className="flex min-w-0 flex-1 flex-col">
                   {person.name ? <span className="truncate">{person.name}</span> : null}
                   <span className={person.name ? 'truncate text-xs text-muted-foreground' : 'truncate'}>{person.address}</span>
+                  {/* On a phone under the address, so the address keeps its width. */}
+                  {until ? <span className="text-xs text-muted-foreground sm:hidden">{until} tarihine kadar</span> : null}
                 </span>
-                {until ? <span className="shrink-0 text-xs text-muted-foreground">{until} tarihine kadar</span> : null}
+                {until ? <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{until} tarihine kadar</span> : null}
                 <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
               </Link>
             </li>

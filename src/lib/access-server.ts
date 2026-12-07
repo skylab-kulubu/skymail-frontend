@@ -40,7 +40,7 @@ export const loadPeople = cache(async (): Promise<Person[] | null> => {
   if (!access || !can(access, 'people')) return null;
   const token = await sessionToken();
   let rows = await callBackend<unknown>(backendUrl(), '/v1/people?include=former', token?.accessToken);
-  // A backend before include=former refuses it (400): the active ones alone.
+  // A backend before include=former ignores it (the active ones alone); one that refuses it (400) is asked without.
   if (!rows.ok && rows.status === 400) rows = await callBackend<unknown>(backendUrl(), '/v1/people', token?.accessToken);
   return rows.ok ? peopleFrom(rows.data) : null;
 });
