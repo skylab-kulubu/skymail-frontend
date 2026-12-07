@@ -6,8 +6,9 @@
  * A client module: the server pages pass it plain props, never an icon
  * (a component cannot cross from a Server Component into StateCard).
  */
-import { AppShellFill, Button, ErrorScenePage, Notice, StateCard } from '@skylab-kulubu/skylcn-ui';
-import { CircleAlert, Lock, LogOut, Mail, MailX, UserX, Users } from 'lucide-react';
+import { AppShellFill, Button, buttonVariants, cn, ErrorScenePage, Notice, StateCard } from '@skylab-kulubu/skylcn-ui';
+import { CircleAlert, Lock, LogOut, Mail, MailX, Plus, UserX, Users } from 'lucide-react';
+import Link from 'next/link';
 import { AuthScreen } from '@/components/auth/AuthScreen';
 import type { OwnAddress } from '@/lib/access';
 import { signOutOfKeycloak } from '@/lib/auth/actions';
@@ -18,8 +19,12 @@ function Centered({ children }: { children: React.ReactNode }) {
   return <AppShellFill className="items-center justify-center">{children}</AppShellFill>;
 }
 
-/** "Benim postalarım" for someone whose address is missing or not active yet (SPEC §4). */
-export function AddressNotice({ address }: { address: OwnAddress | null }) {
+/**
+ * "Benim postalarım" for someone whose address is missing or not active yet
+ * (SPEC §4). Whoever gives addresses (YK) is led to Adresler, where they may
+ * give one to themselves too.
+ */
+export function AddressNotice({ address, canGive = false }: { address: OwnAddress | null; canGive?: boolean }) {
   const pending = address?.state === 'pending';
   return (
     <Centered>
@@ -28,7 +33,15 @@ export function AddressNotice({ address }: { address: OwnAddress | null }) {
         level={2}
         title={pending ? 'Adresin henüz etkin değil.' : 'Adresin henüz atanmadı.'}
         description={pending ? address.address : undefined}
-      />
+      >
+        {!pending && canGive ? (
+          <div className="flex justify-center">
+            <Link href="/addresses" className={cn(buttonVariants({ variant: 'primary', size: 'sm' }))}>
+              <Plus aria-hidden /> Adres ver
+            </Link>
+          </div>
+        ) : null}
+      </StateCard>
     </Centered>
   );
 }
