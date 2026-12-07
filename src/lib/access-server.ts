@@ -31,13 +31,16 @@ export async function pageAccess(): Promise<Access | null> {
 }
 
 /**
- * DK's "Kişiler": everyone with an active address (GET /v1/people). null when
+ * DK's "Kişiler": everyone with an active address, then everyone who had one
+ * (GET /v1/people?include=former). null when
  * the caller is not DK or the list could not be read.
  */
 export const loadPeople = cache(async (): Promise<Person[] | null> => {
   const access = await pageAccess();
   if (!access || !can(access, 'people')) return null;
   const token = await sessionToken();
-  const rows = await callBackend<unknown>(backendUrl(), '/v1/people', token?.accessToken);
+  let rows = await callBackend<unknown>(backendUrl(), '/v1/people?include=former', token?.accessToken);
+  // A backend before include=former refuses it (400): the active ones alone.
+  if (!rows.ok && rows.status === 400) rows = await callBackend<unknown>(backendUrl(), '/v1/people', token?.accessToken);
   return rows.ok ? peopleFrom(rows.data) : null;
 });
