@@ -274,8 +274,9 @@ export function mailRoute(req, res, url, place, { json, send }) {
         "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${attachment.name.replace(/[‎‏‪-‮⁦-⁩]/g, "")}"`,
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "no-store",
+        // As skymail-backend since #48: every file, a PDF too.
+        "Content-Security-Policy": "sandbox",
       };
-      if (attachment.content_type !== "application/pdf") headers["Content-Security-Policy"] = "sandbox";
       return send(res, 200, headers, bytes), true;
     }
     // A remote image through the "proxy": slow, so the page's limit shows.
