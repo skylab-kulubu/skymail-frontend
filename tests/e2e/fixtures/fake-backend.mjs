@@ -2,9 +2,9 @@
 // (playwright.config.ts starts it). Only the SkyMail server calls it.
 //  - GET /v1/me answers from the bearer's claims as skymail-backend does once
 //    Keycloak has accepted the token: 401 without a token, with another aud or
-//    past its exp; 403 without a SkyMail role (as before ticket 35).
-//  - GET /v1/me/address answers the caller's address from ADDRESSES, as after
-//    ticket 35: the address alone opens it; none is 404 for skymail:use, 403
+//    past its exp; 403 without a SkyMail role (as an older backend did).
+//  - GET /v1/me/address answers the caller's address from ADDRESSES, as the
+//    current backend does: the address alone opens it; none is 404 for skymail:use, 403
 //    for anyone else.
 //  - GET /v1/addresses?state=… lists the club addresses to YK, ADMIN
 //    (skymail:addresses) and DK; YK and ADMIN change them ("Adresler",
