@@ -65,6 +65,10 @@ test("a YK member without an address lands in the team box and is told the addre
   await expect(page.getByText("Salt okur")).toHaveCount(0);
   // They write as info@ (ticket 25).
   await expect(page.getByRole("link", { name: "Yeni posta" })).toBeVisible();
+  // And may give themselves one: the card leads to Adresler.
+  await page.getByRole("main").getByRole("link", { name: "Adres ver" }).click();
+  await expect(page).toHaveURL(/\/addresses$/);
+  await expect(page.getByRole("heading", { name: "Adresler" })).toBeVisible();
 });
 
 test("someone with an address and no role gets Benim postalarım alone", async ({ page, signIn }) => {
@@ -85,6 +89,7 @@ test("someone without a role whose address is still pending is told it is not ac
   await expect(page).toHaveURL(/\/inbox$/);
   await expect(page.getByRole("heading", { name: "Adresin henüz etkin değil." })).toBeVisible();
   await expect(page.getByText("deniz.ak@yildizskylab.com").filter({ visible: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Adres ver" })).toHaveCount(0);
   for (const name of ["Açık", "Adresler", "Denetim kaydı", "Ayarlar", "Kişi listesi"]) await expect(menu(page).getByRole("link", { name: new RegExp(`^${name}`) })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Yeni posta" })).toHaveCount(0);
 });
@@ -104,7 +109,18 @@ test("DK reads the team box and every address holder, and no write control is ev
   for (const [at, address] of ["ali.veli@yildizskylab.com", "ayse.yilmaz@yildizskylab.com", "kagan.kivanc@yildizskylab.com"].entries()) {
     await expect(people.getByRole("link").nth(at)).toContainText(address);
   }
+  // Whose address was released: still there, below, to read the mail of its time.
+  const former = page.getByRole("region", { name: "Önceki adres sahipleri" });
+  await expect(former.getByRole("link")).toHaveCount(1);
+  await expect(former.getByRole("link")).toContainText("eski.uye@yildizskylab.com");
+  await expect(former.getByRole("link")).toContainText("2 Kas 2026 tarihine kadar");
   await expectNoWriteControl(page);
+  await former.getByRole("link").click();
+  await expect(page).toHaveURL(/\/people\/5f4e3d2c-1b0a-4f9e-8d7c-6b5a4f3e2d1c\/inbox$/);
+  await expect(page.getByText("eski.uye@yildizskylab.com · Gelen").filter({ visible: true })).toBeVisible();
+  await expectNoWriteControl(page);
+  await menu(page).getByRole("link", { name: "Kişi listesi" }).click();
+  await expect(page).toHaveURL(/\/people$/);
 
   await people.getByRole("link", { name: /kagan\.kivanc@yildizskylab\.com/ }).click();
   await expect(page).toHaveURL(new RegExp(`/people/${KAGAN}/inbox$`));

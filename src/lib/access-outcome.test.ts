@@ -88,4 +88,19 @@ describe('Kişiler', () => {
     ]);
     assert.equal(peopleFrom({}), null);
   });
+
+  it('puts the former address holders after the active ones, with when the address stopped being theirs', () => {
+    const rows = [
+      { sub: 'e', address: 'eski.uye@yildizskylab.com', name: 'Eren Sönmez', former: true, active_until: '2026-11-02T10:00:00Z' },
+      { sub: 'b', address: 'baskan@yildizskylab.com', former: true },
+      { sub: 'z', address: 'zeynep@yildizskylab.com', name: 'Zeynep Ak' },
+      { sub: 'f', address: 'f@yildizskylab.com', former: 'yes' },
+    ];
+    assert.deepEqual(peopleFrom(rows), [
+      { sub: 'f', address: 'f@yildizskylab.com' },
+      { sub: 'z', address: 'zeynep@yildizskylab.com', name: 'Zeynep Ak' },
+      { sub: 'b', address: 'baskan@yildizskylab.com', former: true },
+      { sub: 'e', address: 'eski.uye@yildizskylab.com', name: 'Eren Sönmez', former: true, until: '2026-11-02T10:00:00Z' },
+    ]);
+  });
 });
