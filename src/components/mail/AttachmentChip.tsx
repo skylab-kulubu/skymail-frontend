@@ -9,7 +9,7 @@ const PREVIEWABLE = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp
 
 /**
  * Images open inside the page (SPEC §7.1); SVG never does, it can carry
- * script. A PDF only downloads (ticket 23's decision): every response of
+ * script. A PDF only downloads (SPEC §6.6, decided 2026-12-05): every response of
  * this site forbids being framed (X-Frame-Options DENY, frame-ancestors
  * 'none'), and no route is opened to frame one.
  */

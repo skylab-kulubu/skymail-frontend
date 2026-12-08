@@ -56,5 +56,8 @@ describe('the mail addresses', () => {
     assert.equal(searchPath(locate('/team/assigned'), yk), '/team/assigned');
     assert.equal(searchPath(locate('/compose'), yk), '/inbox');
     assert.equal(searchPath(null, yk), '/inbox');
+    // Drafts are not searched: the box's first view is.
+    assert.equal(searchPath(locate('/drafts'), yk), '/inbox');
+    assert.equal(searchPath(locate('/team/drafts'), yk), '/team/open');
   });
 });

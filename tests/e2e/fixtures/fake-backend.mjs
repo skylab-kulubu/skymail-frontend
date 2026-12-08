@@ -31,7 +31,7 @@
 //    POST messages/batch and trash/empty, for the holder of an active address
 //    (403 mail.no_active_address otherwise); DK reads the same under
 //    /v1/people/{sub}/… and every write there is 403. GET /v1/people lists
-//    the active addresses to DK.
+//    the active addresses to DK; include=former adds the released ones' owners.
 //  - Writing (fake-send.mjs): POST /v1/me/messages, replies and forwards,
 //    drafts, GET /v1/me/sends and /v1/me/sends/{id}, the signature and
 //    GET/PUT /v1/me/notification-preference, for the holder of an active
@@ -54,6 +54,8 @@ import { teamRoute } from "./fake-team.mjs";
 
 const port = Number(process.argv[2]);
 const ROLES = ["skymail:use", "skymail:manage", "skymail:read", "skymail:addresses"];
+/** core's Silinmiş kullanıcı: never listed as a person. */
+const ERASED = "00000000-0000-4000-8000-000000000000";
 /** Adresler's changes: YK (skymail:manage) and ADMIN (skymail:addresses), as skymail-backend. */
 const managesAddresses = (roles) => roles.includes("skymail:manage") || roles.includes("skymail:addresses");
 
@@ -427,11 +429,16 @@ function mail(req, res, url) {
   const people = /^\/v1\/people\/([^/]+)(\/.*)?$/.exec(url.pathname);
   if (url.pathname === "/v1/people" && req.method === "GET") {
     if (!who.roles.includes("skymail:read")) return json(res, 403, { code: "server.forbidden", status: 403 });
-    return json(
-      res,
-      200,
-      ADDRESSES.filter((a) => a.state === "active" && !a.e2eOnly).map((a) => ({ sub: a.owner_sub, address: a.address, active_since: "2026-12-01T09:00:00Z" })),
-    );
+    const include = url.searchParams.get("include");
+    if (include !== null && include !== "former") return json(res, 400, { code: "mail.bad_query", status: 400 });
+    const shown = ADDRESSES.filter((a) => !a.e2eOnly && a.owner_sub !== ERASED);
+    const active = shown.filter((a) => a.state === "active").map((a) => ({ sub: a.owner_sub, address: a.address, active_since: "2026-12-01T09:00:00Z" }));
+    if (include !== "former") return json(res, 200, active);
+    // As skymail-backend: who had an address and has no active one now, their last address and when it stopped.
+    const former = shown
+      .filter((a) => ["released", "available", "removed"].includes(a.state) && !active.some((p) => p.sub === a.owner_sub))
+      .map((a) => ({ sub: a.owner_sub, address: a.address, former: true, active_until: a.released_at }));
+    return json(res, 200, [...active, ...former]);
   }
   let place;
   if (people) {
