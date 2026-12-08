@@ -37,7 +37,7 @@ function ownAddress(result: BackendResult<AddressRow>): OwnAddress | null {
  * Decides who the caller is from skymail-backend's two answers (pure, for the
  * tests): GET /v1/me for the roles and GET /v1/me/address for the address.
  * Someone without a SkyMail role but with an active address is let in on the
- * address alone (K2), whether /v1/me says 403 (before ticket 35) or 200.
+ * address alone, whether /v1/me says 403 (an older backend) or 200.
  */
 export function accessOutcome(me: BackendResult<Me>, address: BackendResult<AddressRow>, tokenName?: string | null, email?: string | null): AccessOutcome {
   if (!me.ok && me.failure === 'unauthorized') return { kind: 'unauthorized' };
@@ -45,7 +45,7 @@ export function accessOutcome(me: BackendResult<Me>, address: BackendResult<Addr
   // The pilot gate refuses every /v1 route to whoever is not on its list, role or not.
   if ((!me.ok && me.code === PILOT_CLOSED) || (!address.ok && address.code === PILOT_CLOSED)) return { kind: 'pilotClosed' };
   if (!me.ok && me.failure !== 'forbidden') return { kind: 'unavailable', status: me.status };
-  // 404: no address; 403: no role that may ask (before ticket 35). Anything else is an outage.
+  // 404: no address; 403: no role that may ask (an older backend). Anything else is an outage.
   if (!address.ok && address.failure === 'unavailable') return { kind: 'unavailable', status: address.status };
 
   const roles = me.ok ? me.data.roles : [];

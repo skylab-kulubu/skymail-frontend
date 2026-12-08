@@ -52,12 +52,12 @@ Hazır imaj GHCR'de ve herkese açık (giriş gerekmez): `ghcr.io/skylab-kulubu/
 | Etiket | Ne |
 |---|---|
 | `vX.Y.Z` | bir yayın; değişmez (main'de bir kez derlenen imaja eklenir, yeniden derlenmez). İlk yayından sonra görünür |
-| `vX.Y`, `vX`, `latest` | o dizideki son yayın / son kararlı yayın. İlk `vX.Y.Z` yayınından önce `latest`, main'in ADR 0103 geçişinden önceki son imajında durur ve ilerlemez; o zamana dek `sandbox` ya da `sha-<7>` kullanılır |
+| `vX.Y`, `vX`, `latest` | o dizideki son yayın / son kararlı yayın. İlk `vX.Y.Z` yayınından önce `latest`, main'in SemVer sürümlemesine geçişinden ([ADR 0103](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0103-products-are-versioned-with-semver-and-a-release-tags-the-image-built-once-on-main.md)) önceki son imajında durur ve ilerlemez; o zamana dek `sandbox` ya da `sha-<7>` kullanılır |
 | `sha-<7>` | tek bir commit'in imajı |
 | `sandbox` | main'in son hali (her main push'unda); dış kurulum için değil |
 | `production` | platformun production'ında koşan; dış kurulum için değil |
 
-İmaj iki platformludur (linux/amd64, linux/arm64). Sürümler SemVer'dir; her yayın bir `vX.Y.Z` GitHub Release'idir ve değişiklik notu oradadır (ADR 0103).
+İmaj iki platformludur (linux/amd64, linux/arm64). Sürümler SemVer'dir; her yayın bir `vX.Y.Z` GitHub Release'idir ve değişiklik notu oradadır ([ADR 0103](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0103-products-are-versioned-with-semver-and-a-release-tags-the-image-built-once-on-main.md)).
 
 Site tek başına bir şey göstermez: her sayfa Keycloak oturumu ister ve her veriyi [skymail-backend](https://github.com/skylab-kulubu/skymail-backend)'den alır. En kolayı repodaki örnek compose: [`examples/docker-compose.yml`](examples/docker-compose.yml) (PostgreSQL 17 + skymail-backend imajı, sahte Graph + bu imaj). Keycloak içinde değildir; aşağıdaki istemciyi kendi realm'inde kurarsın.
 
@@ -163,15 +163,15 @@ docker run --rm -p 127.0.0.1:3000:3000 \
 
 ## Amaç
 
-SkyMail kulübün ortak posta ürünüdür (ADR-0100). Bir Member'a verilen Kulüp adresi ayrı bir kutu değil, tek Kulüp kutusu `info@`'nun takma adıdır. Bu repo ürünün web sitesidir: kişinin kendi postası ("Benim postalarım"), YK'nın ekip kutusu ("info@ / Sahipsiz"), DK'nın salt okur görünümü ("Kişiler"), yazma penceresi, imza ve adres ekranları. Görünen ad her yerde **SkyMail**. Postayı okuyan, gönderen ve kim neyi görür kararını veren skymail-backend'dir; bu site onun `/v1` uçlarını kişinin token'ıyla sunucudan çağıran bir BFF'tir ve hiçbir posta verisi saklamaz.
+SkyMail kulübün ortak posta ürünüdür ([ADR 0100](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0100-skymail-gives-yk-members-a-club-address-as-an-alias-of-info-and-runs-as-its-own-product.md)). Bir Member'a verilen Kulüp adresi ayrı bir kutu değil, tek Kulüp kutusu `info@`'nun takma adıdır. Bu repo ürünün web sitesidir: kişinin kendi postası ("Benim postalarım"), YK'nın ekip kutusu ("info@ / Sahipsiz"), DK'nın salt okur görünümü ("Kişiler"), yazma penceresi, imza ve adres ekranları. Görünen ad her yerde **SkyMail**. Postayı okuyan, gönderen ve kim neyi görür kararını veren skymail-backend'dir; bu site onun `/v1` uçlarını kişinin token'ıyla sunucudan çağıran bir BFF'tir ve hiçbir posta verisi saklamaz.
 
-SkyNotify (bildirim ve toplu posta) ayrı bir üründür. 24 Kasım 2026'ya kadar "SkyMail" SkyNotify'ın adıydı (ADR-0091): eski ADR'lerde SkyMail ya da `skymail-frontend` SkyNotify'ın konsolu demektir. Bu repodaki birçok dosya skynotify-frontend'den kopyalanmış ya da uyarlanmıştır; dosya başında kaynak commit yazar.
+SkyNotify (bildirim ve toplu posta) ayrı bir üründür. 24 Kasım 2026'ya kadar "SkyMail" SkyNotify'ın adıydı ([ADR 0091](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0091-skymail-is-renamed-skynotify-and-the-name-skymail-goes-to-the-club-mailbox.md)): eski ADR'lerde SkyMail ya da `skymail-frontend` SkyNotify'ın konsolu demektir. Bu repodaki birçok dosya skynotify-frontend'den kopyalanmış ya da uyarlanmıştır; dosya başında kaynak commit yazar.
 
 Bu sürümde giriş, çıkış, sağlık ucu, posta kabuğu (menü, yetki, rotalar), "Benim postalarım" (liste, okuma, durumlar, arama; DK'nın salt okur görünümü), yazma (yeni posta, yanıt, ilet, taslak, imza), info@ / Sahipsiz ve Adresler var.
 
 ## Platformdaki yeri
 
-SkyMail, [e-skylab](https://github.com/skylab-kulubu/e-skylab) platformunun bir ürünüdür ([mimari](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/architecture.md), [repolar](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/repositories.md)). Tarayıcı yalnız bu sitenin kökenine istek atar; skymail-backend'in genel bir adresi yoktur ve onu yalnız bu sitenin sunucusu Docker ağından çağırır (ADR-0100; token'ı sunucuda tutan BFF kalıbı ADR-0058).
+SkyMail, [e-skylab](https://github.com/skylab-kulubu/e-skylab) platformunun bir ürünüdür ([mimari](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/architecture.md), [repolar](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/repositories.md)). Tarayıcı yalnız bu sitenin kökenine istek atar; skymail-backend'in genel bir adresi yoktur ve onu yalnız bu sitenin sunucusu Docker ağından çağırır ([ADR 0100](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0100-skymail-gives-yk-members-a-club-address-as-an-alias-of-info-and-runs-as-its-own-product.md); token'ı sunucuda tutan BFF kalıbı [ADR 0058](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0058-admin-panel-keeps-tokens-on-its-server.md)).
 
 ```mermaid
 flowchart LR
@@ -199,7 +199,7 @@ flowchart LR
 | Çatı | Next.js 16.4 (App Router, `output: "standalone"`, `src/proxy.ts`), React 19.3 |
 | Dil | TypeScript 5.9 |
 | Kimlik | Auth.js (`next-auth` 5.0.0-beta.32), Keycloak sağlayıcısı, JWT oturumu şifreli çerezde |
-| Arayüz | `@skylab-kulubu/skylcn-ui` ^0.3.0 (npm; ADR-0055/0064), Tailwind CSS 4.3, lucide-react |
+| Arayüz | `@skylab-kulubu/skylcn-ui` ^0.3.0 (npm; [ADR 0055](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0055-skylcn-ui-is-the-shared-design-system.md), [ADR 0064](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0064-public-sites-take-only-tokens-and-interactive-components-from-skylcn-ui.md)), Tailwind CSS 4.3, lucide-react |
 | Paket yöneticisi | Yarn 4.14.1 (depoda, `.yarn/releases`; `nodeLinker: node-modules`) |
 | Çalışma ortamı | Node.js 22 (`node:22-alpine`) |
 | Test | `node:test` + `tsx` (birim), Playwright 1.63 (uçtan uca, Chromium) |
@@ -254,7 +254,7 @@ Terimler e-skylab [CONTEXT.md](https://github.com/skylab-kulubu/e-skylab/blob/ma
 | Terim | Anlamı |
 |---|---|
 | Member | `UYELER` ağacındaki kullanıcı. Kulüp adresi yalnız Member'a verilir; YK üyeliği koşul değil |
-| YK, DK | YK ekip kutusunu ve adresleri yönetir (`skymail:manage`); DK her şeyi salt okur, hiçbir şey yazmaz (`skymail:read`, ADR-0077) |
+| YK, DK | YK ekip kutusunu ve adresleri yönetir (`skymail:manage`); DK her şeyi salt okur, hiçbir şey yazmaz (`skymail:read`, [ADR 0077](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0077-dk-reads-everything-and-writes-nothing.md)) |
 | Kulüp kutusu (Club mailbox) | Tek Exchange kutusu `info@yildizskylab.com`: bütün Kulüp adreslerinin ve `info@`'nun kendi postası. SkyMail hiçbir iletiyi silmez; "çöp" yalnız görünümden gizler |
 | Kulüp adresi (Club address) | Kişinin `ad.soyad@yildizskylab.com` adresi: Kulüp kutusunun takma adı. Durumları `pending`, `active`, `released`, `available`, `removed` (`GET /v1/me/address`) |
 | Kulüp e-postası (Club e-mail) | Etkin Kulüp adresinin kişinin Keycloak hesabındaki karşılığı (`clubEmail`); skymail-backend yazar, bu site göstermez ve değiştirmez |
@@ -306,7 +306,7 @@ Yazma penceresi (`ComposeWindow`) `/compose`'ta tam sayfa, listenin yanında (ok
 - İmza (SPEC §7.2): Ayarlar'da kişinin imzası, YK'ya ayrıca info@ imzası (kalın, italik, altı çizili, bağlantı, satır; 10 000 karakter). Yazma penceresi Kimden'e göre metnin altına koyar. Bildirim tercihi arka uç ucu gelince (bilet 19) eklenir.
 - Tarayıcının yazma çağrıları `src/lib/api/data-routes.ts`'teki biçimlerle sınırlı; değişiklik yalnız `Sec-Fetch-Site: same-origin` ile. Gövdesinde dosya olabilenler (gönderim, yanıt, ilet, taslağa ek) proxy'den geçmez, akışla 32 MB'ta kesilir; JSON gövdeler 8 MB'ta.
 
-### info@ / Sahipsiz ve Adresler (bilet 25)
+### info@ / Sahipsiz ve Adresler
 
 - Ekip kutusu `/team/...` (`GET /v1/team/threads`, `…/search`, `…/counts`): Açık'ta süzgeç (Tümü / info@ / Sahipsiz, `?source=`), okuma bölmesinde ipucu (Bcc ile geldi, Bırakılmış adres, info@'ya geldi) ve "Atanan: …". Durum bütün YK için tek: okundu, yıldız, arşiv, çöp `POST /v1/team/messages/batch`, `…/trash/empty` (server action). DK salt okur: yazma düğmesi yok, açmak okundu yapmaz; ekip taslaklarını salt okur görür.
 - Ata: etkin adreslerden çoklu seçim (`GET /v1/addresses?state=active`); yeni kişiye konuşmanın son iletisi atanır (`POST …/assign`), çıkarılan kişi onu taşıyan her iletiden geri alınır (`POST …/unassign`).
@@ -320,7 +320,7 @@ Arka plan istekleri (prefetch, server action, RSC) oturum çerezini yalnız otur
 
 ### Posta parçaları
 
-Posta arayüzünün parçaları `src/components/mail/` altında, skylcn-ui'nin var olan parçalarıyla yazıldı (ADR-0100 karar 11; skylcn-ui'ye posta parçası eklenmez): klasör menüsü (`MailFolderNav`), ileti satırı ve listesi (`MessageRow`, `MessageList`), konuşma (`ThreadView`), okuma bölmesi ve komut çubuğu (`ReadingPane`), gövde çerçevesi (`SafeHtmlFrame`: `sandbox`, betik yok, uzak görseller istenene kadar kapalı), adres rozeti (`AddressChip`), alıcı kutusu (`RecipientInput`), yazma penceresi (`Composer`), ek (`AttachmentChip`) ve klavye kısayolları (`useMailShortcuts`, `ShortcutHelp`).
+Posta arayüzünün parçaları `src/components/mail/` altında, skylcn-ui'nin var olan parçalarıyla yazıldı (skylcn-ui'ye posta parçası eklenmez; [ADR 0100](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0100-skymail-gives-yk-members-a-club-address-as-an-alias-of-info-and-runs-as-its-own-product.md)): klasör menüsü (`MailFolderNav`), ileti satırı ve listesi (`MessageRow`, `MessageList`), konuşma (`ThreadView`), okuma bölmesi ve komut çubuğu (`ReadingPane`), gövde çerçevesi (`SafeHtmlFrame`: `sandbox`, betik yok, uzak görseller istenene kadar kapalı), adres rozeti (`AddressChip`), alıcı kutusu (`RecipientInput`), yazma penceresi (`Composer`), ek (`AttachmentChip`) ve klavye kısayolları (`useMailShortcuts`, `ShortcutHelp`).
 
 Sahte veriyle önizleme yalnız `yarn dev`'de: `/onizleme/posta?ekran=liste|okuma|ekip|yazma|kisayollar` (`page.dev.tsx`; `next.config.ts` `pageExtensions`, production derlemesine girmez).
 
@@ -334,7 +334,7 @@ Bu repo bir API sunmaz; kendi rotaları yalnız bu sitenin sayfaları içindir:
 | `/api/auth/*` | Auth.js: giriş, dönüş (`/api/auth/callback/keycloak`), oturum (token'sız) |
 | `/api/mail/v1/…` | Yazma penceresinin çağrıları ve gövde/ek/uzak görsel dosyaları; yalnız `src/lib/api/data-routes.ts` ve `src/lib/api/mail.ts`'teki biçimler, oturumun token'ıyla skymail-backend'e geçer. Oturumsuz istek 401 alır, yönlendirilmez |
 
-Verinin kaynağı skymail-backend'in `/v1` API'sidir (OpenAPI 3.1: [`docs/swagger.yaml`](https://github.com/skylab-kulubu/skymail-backend/blob/main/docs/swagger.yaml), çalışan arka uçta `/docs`). Site onu kişinin token'ıyla çağırır; servis hesabı ya da uygulama izni (ADR-0101) kullanmaz. Hatalar `application/problem+json` (ADR-0010); site koda göre ileti gösterir (ör. 409 `mail.draft_changed`). Platformun ortak API belge sayfası (Scalar) `api.yildizskylab.com` kökünde hazırlanıyor, henüz yayında değil.
+Verinin kaynağı skymail-backend'in `/v1` API'sidir (OpenAPI 3.1: [`docs/swagger.yaml`](https://github.com/skylab-kulubu/skymail-backend/blob/main/docs/swagger.yaml), çalışan arka uçta `/docs`). Site onu kişinin token'ıyla çağırır; servis hesabı ya da uygulama izni ([ADR 0101](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0101-service-to-service-endpoints-are-public-v1-routes-guarded-by-application-permissions.md)) kullanmaz. Hatalar `application/problem+json` ([ADR 0010](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0010-rfc7807-not-dataresult.md)); site koda göre ileti gösterir (ör. 409 `mail.draft_changed`). Platformun ortak API belge sayfası (Scalar) `api.yildizskylab.com` kökünde hazırlanıyor, henüz yayında değil.
 
 ## Olaylar
 
@@ -363,7 +363,7 @@ Hepsi çalışma anında okunur; sandbox ve production aynı imajı kullanır. �
 | `AUTH_TRUST_HOST` | | `AUTH_URL` yerine: Auth.js vekilin `Host` başlıklarına güvenir. İkisinden biri production'da zorunlu. |
 | `KEYCLOAK_ISSUER` | evet | Realm adresi (`https://e.yildizskylab.com/realms/e-skylab`, sandbox `…/realms/e-skylab-sandbox`). CSP'nin `form-action`'ına da girer. |
 | `KEYCLOAK_CLIENT_ID` | | Varsayılan `skymail`. |
-| `KEYCLOAK_CLIENT_SECRET` | evet | `skymail` istemcisinin sırrı; Dokploy'da OpenBao referansı (ADR-0049). |
+| `KEYCLOAK_CLIENT_SECRET` | evet | `skymail` istemcisinin sırrı; Dokploy'da OpenBao referansı ([ADR 0049](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0049-secrets-live-in-openbao-and-services-hold-references.md)). |
 | `API_URL` | evet | skymail-backend'in sunucudan erişilen adresi (ör. `http://skymail-backend:3000`). |
 | `CORE_API_URL` | | core-backend'in adresi; uygulama geçişi ve profil fotoğrafı için `GET /v1/users/me/shell`. Boşsa realm'den: `e-skylab-sandbox` → `https://sandbox-api.yildizskylab.com`, değilse `https://api.yildizskylab.com`. |
 | `PROFILE_PICTURE_ORIGIN` | | Fotoğrafların yüklenebildiği tek köken (CSP `img-src`); başka kökendeki fotoğraf gösterilmez. Boşsa realm'den: `https://cdn.yildizskylab.com`, sandbox `https://sandbox-cdn.yildizskylab.com`. |
@@ -384,17 +384,17 @@ Eksik zorunlu değişkenle production süreci başlamaz (`src/instrumentation-no
   - **fast:** main'e açılan PR. Yalnız belge değiştiyse (`docs/*`, `*.md`, `LICENSE`, `examples/*`) verify, e2e ve image koşmaz.
   - **full:** main'e push, elle koşu (`gh workflow run checks.yml --ref <dal>`), `full-ci` etiketli PR, main'in test etmediği bir ağaçla production'a PR.
   - **tested:** production'a PR'ın ağacını main'deki bir push zaten yeşil test etmişse hiçbir şey yeniden koşmaz.
-- `dependabot.yml`: yalnız `@skylab-kulubu/*` ve Actions, haftalık (ADR 0055 / 0064).
+- `dependabot.yml`: yalnız `@skylab-kulubu/*` ve Actions, haftalık ([ADR 0055](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0055-skylcn-ui-is-the-shared-design-system.md), [ADR 0064](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0064-public-sites-take-only-tokens-and-interactive-components-from-skylcn-ui.md)).
 
 ## Dağıtım
 
-- İmaj: [`ghcr.yml`](.github/workflows/ghcr.yml) e-skylab'ın ortak iş akışını (ADR 0103) çağırır: main push'unda imajı iki platform için bir kez derler (`sandbox`, `sha-<7>`; SBOM ve provenance, Trivy taraması) ve sandbox Dokploy kancasını çağırır. `production`'a push (main'in tek squash commit'i, ADR-0089) → main'de aynı ağacı yeşil test etmiş imaj yeniden derlenmeden `:production` ve `:sha-<7>` olur; ağaç main'de var ama test edilmiş imaj yoksa iş durur, derlemez; yalnız main'in hiç görmediği ağaç (production'a doğrudan düzeltme) derlenir. production'ın Dokploy imaj alanı özete sabittir; dağıtımı yayın sihirbazı yapar.
+- İmaj: [`ghcr.yml`](.github/workflows/ghcr.yml) e-skylab'ın ortak iş akışını ([ADR 0103](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0103-products-are-versioned-with-semver-and-a-release-tags-the-image-built-once-on-main.md)) çağırır: main push'unda imajı iki platform için bir kez derler (`sandbox`, `sha-<7>`; SBOM ve provenance, Trivy taraması) ve sandbox Dokploy kancasını çağırır. `production`'a push (main'in tek squash commit'i, [ADR 0089](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0089-main-goes-to-sandbox-production-promotes-the-same-tree-from-a-squashed-branch.md)) → main'de aynı ağacı yeşil test etmiş imaj yeniden derlenmeden `:production` ve `:sha-<7>` olur; ağaç main'de var ama test edilmiş imaj yoksa iş durur, derlemez; yalnız main'in hiç görmediği ağaç (production'a doğrudan düzeltme) derlenir. production'ın Dokploy imaj alanı özete sabittir; dağıtımı yayın sihirbazı yapar.
 - Sürüm: yayın sihirbazı production'da koşan özeti doğruladıktan sonra `vX.Y.Z` Release'ini açar; [`surum.yml`](.github/workflows/surum.yml) aynı imaja `vX.Y.Z` (ve `vX.Y`, `vX`, `latest`) ekler, derlemez. PR başlıkları Conventional Commits biçimindedir ([`pr.yml`](.github/workflows/pr.yml)); not ve sürüm bunlardan hesaplanır. [`tarama.yml`](.github/workflows/tarama.yml) `production` ve `latest`'i haftada bir Trivy ile tarar (yalnız rapor).
-- Dal modeli: iş main'e PR'la girer, main sandbox'a gider; production'a geçiş main'in ağacının tek squash commit'idir (ADR-0089).
+- Dal modeli: iş main'e PR'la girer, main sandbox'a gider; production'a geçiş main'in ağacının tek squash commit'idir ([ADR 0089](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0089-main-goes-to-sandbox-production-promotes-the-same-tree-from-a-squashed-branch.md)).
 - Paket görünürlüğü **public**: Dokploy GHCR'dan anonim çeker.
 - Sandbox kanca sırrı (`DOKPLOY_SANDBOX_DEPLOY_HOOK`) yoksa adım atlanır.
 - Kapsayıcı 3000'de dinler, `nextjs` kullanıcısıyla koşar. Swarm'ın start-first dağıtımı yeni görev `/api/health`'e cevap verene dek eskisini tutar. `SIGTERM`'de Next.js yeni bağlantı almaz, yoldaki istekleri bitirir; stop grace period en az 10 sn.
-- Dokploy ortamı: yukarıdaki değişkenler; `KEYCLOAK_CLIENT_SECRET` ve `AUTH_SECRET` OpenBao referansıdır (ADR-0049), `API_URL` arka ucun Docker ağındaki adı.
+- Dokploy ortamı: yukarıdaki değişkenler; `KEYCLOAK_CLIENT_SECRET` ve `AUTH_SECRET` OpenBao referansıdır ([ADR 0049](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0049-secrets-live-in-openbao-and-services-hold-references.md)), `API_URL` arka ucun Docker ağındaki adı.
 
 ## Güvenlik ve kişisel veri ilkeleri
 
