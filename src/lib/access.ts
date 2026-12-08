@@ -9,9 +9,9 @@
  *   address that is not active yet, shows "Adresin henüz atanmadı."
  * - "info@ / Sahipsiz": YK (skymail:manage) reads and writes, DK
  *   (skymail:read) reads only. "Adresler" too: YK changes it, DK reads the
- *   whole screen and changes nothing (Yusuf, 2026-12-04).
- * - "Adresler" alone for skymail:addresses (YK and ADMIN; Yusuf,
- *   2026-12-06): the addresses are changed, no mail is read (as Exchange's
+ *   whole screen and changes nothing.
+ * - "Adresler" alone for skymail:addresses (YK and ADMIN):
+ *   the addresses are changed, no mail is read (as Exchange's
  *   recipient administration and mailbox access are separate roles).
  * - DK reads every address holder's mail ("Kişiler") and writes nothing.
  * - Anyone with neither a role nor an address gets the 403 page.
@@ -57,7 +57,7 @@ export const CAPABILITIES = {
   teamWrite: (who: Who) => has(who, ROLE.manage),
   /** "Kişiler": every address holder's mail, read-only: DK. */
   people: (who: Who) => has(who, ROLE.read),
-  /** "Adresler", read: YK, ADMIN (skymail:addresses) and DK (DK read-only, Yusuf 2026-12-04). */
+  /** "Adresler", read: YK, ADMIN (skymail:addresses) and DK (DK read-only). */
   addresses: (who: Who) => has(who, ROLE.manage) || has(who, ROLE.addresses) || has(who, ROLE.read),
   /** "Adresler", write (assign, confirm, release, the release question, removal, reassign): YK and ADMIN. */
   addressWrite: (who: Who) => has(who, ROLE.manage) || has(who, ROLE.addresses),
