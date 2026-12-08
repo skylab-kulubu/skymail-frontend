@@ -61,7 +61,7 @@ export type AddressesScreenProps = Readonly<{
   reassignments: readonly OpenReassignment[] | null;
   /** How the aliases reach Exchange, as skymail-backend says it (exchange_mode of the Exchange plan): the removal's wording follows it. */
   exchangeMode: ExchangeMode;
-  /** YK changes the addresses; DK reads the same screen without a single write control (Yusuf, 2026-12-04). */
+  /** YK changes the addresses; DK reads the same screen without a single write control. */
   writable: boolean;
 }>;
 
@@ -120,7 +120,7 @@ const named = (record: AddressRecord) => (record.ownerName ? `${record.ownerName
  * from the row (GET /v1/team/reassignments?state=open); "Adres ver" gives
  * any Member a new one (GiveAddressDialog), or a free row's address ("Bu
  * adresi ver"). YK and ADMIN (skymail:addresses) change it; DK reads the
- * whole screen with no write control (Yusuf, 2026-12-04).
+ * whole screen with no write control.
  */
 export function AddressesScreen({ records, reassignments, exchangeMode, writable }: AddressesScreenProps) {
   const router = useRouter();

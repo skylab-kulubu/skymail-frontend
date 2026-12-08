@@ -51,7 +51,7 @@ describe('the capability list', () => {
     assert.equal(can(dkHolder, 'addressWrite'), false);
   });
 
-  it('gives ADMIN (skymail:addresses) Adresler to change and no mail (Yusuf, 2026-12-06)', () => {
+  it('gives ADMIN (skymail:addresses) Adresler to change and no mail', () => {
     const admin = accessOf({ roles: [ROLE.addresses], address: null });
     assert.deepEqual(admin.capabilities, ['addresses', 'addressWrite']);
     assert.equal(hasAccess(admin), true);
