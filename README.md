@@ -17,7 +17,7 @@
     <img src="https://img.shields.io/badge/Auth.js-5.0%20beta-7C3AED?style=flat-square" alt="Auth.js 5.0 beta" />
     <img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 5.9" />
     <img src="https://img.shields.io/badge/Tailwind%20CSS-4.3-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS 4.3" />
-    <img src="https://img.shields.io/badge/Node.js-22-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js 22" />
+    <img src="https://img.shields.io/badge/Node.js-26-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js 26" />
     <a href="https://github.com/skylab-kulubu/skymail-frontend/pkgs/container/skymail-frontend"><img src="https://img.shields.io/badge/GHCR-skymail--frontend-2496ED?style=flat-square&logo=docker&logoColor=white" alt="GHCR" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/Lisans-MIT-green?style=flat-square" alt="MIT" /></a>
   </p>
@@ -201,7 +201,7 @@ flowchart LR
 | Kimlik | Auth.js (`next-auth` 5.0.0-beta.32), Keycloak sağlayıcısı, JWT oturumu şifreli çerezde |
 | Arayüz | `@skylab-kulubu/skylcn-ui` ^0.3.0 (npm; [ADR 0055](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0055-skylcn-ui-is-the-shared-design-system.md), [ADR 0064](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0064-public-sites-take-only-tokens-and-interactive-components-from-skylcn-ui.md)), Tailwind CSS 4.3, lucide-react |
 | Paket yöneticisi | Yarn 4.14.1 (depoda, `.yarn/releases`; `nodeLinker: node-modules`) |
-| Çalışma ortamı | Node.js 22 (`node:22-alpine`) |
+| Çalışma ortamı | Node.js 26 (`node:26-alpine`) |
 | Test | `node:test` + `tsx` (birim), Playwright 1.63 (uçtan uca, Chromium) |
 | Kapsayıcı | Docker (çok aşamalı), GHCR, Dokploy |
 
@@ -342,7 +342,7 @@ Bu site RabbitMQ'ya bağlanmaz: olay yayımlamaz, tüketmez; AsyncAPI dosyası y
 
 ## Yerel geliştirme
 
-Node 22; Yarn depodaki sürümdür (`.yarn/releases`, Yarn 4.14.1).
+Node 26; Yarn depodaki sürümdür (`.yarn/releases`, Yarn 4.14.1).
 
 ```bash
 cp .env.example .env.local   # AUTH_SECRET ve KEYCLOAK_CLIENT_SECRET'ı doldur
