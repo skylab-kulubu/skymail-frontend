@@ -10,7 +10,7 @@
  * The attribute the backend leaves on a remote image it holds back: the image
  * has no src, only this site's path to the backend's image proxy
  * (src/lib/api/mail.ts mapBodyPaths). The sender's server never sees the
- * reader; it sees SkyMail (ticket 23's 03.12 decision).
+ * reader; it sees SkyMail.
  */
 export const REMOTE_IMAGE_ATTRIBUTE = 'data-skymail-remote-src';
 
