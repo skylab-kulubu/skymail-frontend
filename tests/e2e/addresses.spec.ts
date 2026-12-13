@@ -31,7 +31,7 @@ async function confirm(page: Page, title: string, action: string) {
 
 const row = (page: Page, address: string) => page.getByRole("list", { name: "Adresler" }).getByRole("listitem").filter({ hasText: address });
 
-test("DK reads the whole of Adresler and changes nothing: no button, no write sent (Yusuf, 2026-12-04)", async ({ page, signIn }) => {
+test("DK reads the whole of Adresler and changes nothing: no button, no write sent", async ({ page, signIn }) => {
   await signIn("dk");
   await page.goto("/");
   await page.locator("aside").getByRole("link", { name: "Adresler" }).click();
@@ -304,7 +304,7 @@ test("Bırak asks first and releases; the Exchange plan downloads as a file", as
   expect(plan.add.map((line: { address: string }) => line.address)).toContain("deniz.ak@yildizskylab.com");
 });
 
-test("ADMIN (skymail:addresses alone) runs Adresler and reads no mail (Yusuf, 2026-12-06)", async ({ page, signIn }) => {
+test("ADMIN (skymail:addresses alone) runs Adresler and reads no mail", async ({ page, signIn }) => {
   await signIn("admin");
   await page.goto("/");
   await expect(page).toHaveURL(/\/addresses$/);

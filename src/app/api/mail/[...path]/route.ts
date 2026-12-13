@@ -16,7 +16,7 @@ import { MAX_SEND_REQUEST_BYTES, retryAfterSeconds, sendProblemFrom, sendRecordF
  * - a message with its body, as the reading pane draws it (JSON);
  * - an attachment, with its type, disposition and sandbox as the backend set
  *   them (SPEC §6.6: allow-listed type, nosniff, inline only for images);
- * - a remote image through the backend's proxy (ticket 23's 03.12 decision).
+ * - a remote image through the backend's proxy, so the sender never sees the reader.
  *
  * And the writing window's calls (ticket 24; src/lib/api/data-routes.ts), under
  * /v1/me and /v1/team: a send's record, a reply's defaults and a draft read

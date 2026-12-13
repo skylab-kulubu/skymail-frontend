@@ -4,7 +4,7 @@ import { can } from '@/lib/access';
 import { pageAccess } from '@/lib/access-server';
 import { loadAddresses, loadExchangeMode, loadOpenReassignments } from '@/lib/mail-server';
 
-/** "Adresler" (ticket 25): YK and ADMIN change it (skymail:manage or skymail:addresses); DK reads the whole screen, read-only (Yusuf, 2026-12-04). */
+/** "Adresler" (ticket 25): YK and ADMIN change it (skymail:manage or skymail:addresses); DK reads the whole screen, read-only. */
 export default async function Addresses() {
   const access = await pageAccess();
   if (!access) return null;

@@ -134,7 +134,7 @@ test("DK reads the team box and every address holder, and no write control is ev
   await expect(page.getByText("Hesabın kapatıldı")).toHaveCount(0);
   await expectNoWriteControl(page);
 
-  // Adresler opens read-only (Yusuf, 2026-12-04): addresses.spec.ts.
+  // Adresler opens read-only: addresses.spec.ts.
   for (const path of ["/compose", "/settings", "/inbox"]) {
     await page.goto(path);
     await expect(page.getByRole("heading", { name: "Bu sayfayı açma yetkin yok." }), path).toBeVisible();
