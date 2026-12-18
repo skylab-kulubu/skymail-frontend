@@ -134,6 +134,12 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: yarn typecheck
 
+      # Known HIGH and CRITICAL vulnerabilities of every locked package, in the log; it reports, it
+      # never fails.
+      - name: yarn npm audit
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: yarn npm audit --all --recursive --severity high || true
+
       # Next.js's own build cache: the build reuses unchanged modules of the previous build.
       - name: yarn lint
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
