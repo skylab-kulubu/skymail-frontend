@@ -39,18 +39,3 @@ export function recoverFromVersionSkew(error: unknown, reload: () => void): bool
   reload();
   return true;
 }
-
-/**
- * A Server Action called from a button (not a form) rejects where no error boundary sees it, and
- * nothing would happen on the page. Such a page is loaded again too; with a dialog open, whose
- * choices a reload drops, the browser asks first, as the writing window has it ask.
- */
-export function recoverFromUnhandledAction(reason: unknown, reload: () => void): boolean {
-  if ((reason as { name?: unknown } | null | undefined)?.name !== 'UnrecognizedActionError') return false;
-  return recoverFromVersionSkew(reason, () => {
-    if (document.querySelector('[role="dialog"]')) {
-      window.addEventListener('beforeunload', (event) => event.preventDefault(), { once: true });
-    }
-    reload();
-  });
-}
