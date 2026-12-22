@@ -42,12 +42,22 @@ test("with a dialog open the browser asks before the page is loaded again", asyn
     asked.push(question.type());
     void question.dismiss();
   });
+  const notes: string[] = [];
+  page.on("console", (line) => {
+    if (line.text().startsWith("[tanı]") || line.text().includes("beforeunload")) notes.push(line.text());
+  });
+  await page.addInitScript(() => {
+    const note = (what: string) => console.log("[tanı]", what, "etkin:", navigator.userActivation.hasBeenActive, "pencere:", document.querySelectorAll('[role="dialog"]').length);
+    for (const what of ["DOMContentLoaded", "pointerdown", "keydown", "unhandledrejection", "beforeunload", "pagehide"]) window.addEventListener(what, () => note(what), true);
+  });
   await page.goto("/addresses");
   await page.getByRole("button", { name: "Adres ver", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Adres ver" });
   // Typed key by key: the browser asks only after a person has used the page, which fill() is not.
   await dialog.getByRole("combobox", { name: "Üye" }).pressSequentially("ece");
-  await expect.poll(() => asked).toEqual(["beforeunload"]);
+  await expect.poll(() => asked, { message: "soru" }).toEqual(["beforeunload"]).catch((error: unknown) => {
+    throw new Error(`${String(error)}\n${notes.join("\n")}`);
+  });
   await expect(dialog).toBeVisible();
   expect(seen.documents).toBe(1);
 });
