@@ -6,6 +6,7 @@ import { headers } from "next/headers";
 import { Space_Grotesk, Space_Mono } from "next/font/google";
 import { ThemeScript } from "@skylab-kulubu/skylcn-ui";
 import { ThemeSync } from "@/components/layout/ThemeSync";
+import { VersionSkewReload } from "@/components/layout/VersionSkewReload";
 import { Providers } from "./providers";
 import "./globals.css";
 
@@ -43,6 +44,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       <body className="antialiased">
         <Providers>
           <ThemeSync />
+          <VersionSkewReload />
           {children}
         </Providers>
       </body>

@@ -1,14 +1,14 @@
 'use client';
 
-import { ServerErrorScenePage } from '@skylab-kulubu/skylcn-ui';
+import { ErrorScreen } from '@/components/layout/ErrorScreen';
 import './globals.css';
 
 /** The last error boundary: it replaces the root layout, so it brings its own <html> and <body>. */
-export default function GlobalError({ retry }: { error: Error & { digest?: string }; retry: () => void }) {
+export default function GlobalError({ error, retry }: { error: Error & { digest?: string }; retry: () => void }) {
   return (
     <html lang="tr">
       <body className="antialiased">
-        <ServerErrorScenePage locale="tr" onAction={retry} />
+        <ErrorScreen error={error} retry={retry} />
       </body>
     </html>
   );
