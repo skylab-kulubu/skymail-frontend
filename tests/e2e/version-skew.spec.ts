@@ -45,7 +45,8 @@ test("with a dialog open the browser asks before the page is loaded again", asyn
   await page.goto("/addresses");
   await page.getByRole("button", { name: "Adres ver", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Adres ver" });
-  await dialog.getByRole("combobox", { name: "Üye" }).fill("ece");
+  // Typed key by key: the browser asks only after a person has used the page, which fill() is not.
+  await dialog.getByRole("combobox", { name: "Üye" }).pressSequentially("ece");
   await expect.poll(() => asked).toEqual(["beforeunload"]);
   await expect(dialog).toBeVisible();
   expect(seen.documents).toBe(1);
