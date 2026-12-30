@@ -45,15 +45,21 @@ export function parseRecipient(piece: string): ParsedRecipient | null {
   return { address, valid: isValidAddress(address) };
 }
 
-/** A name in quotes, on one line (`\"` and `\\` inside it are the characters themselves). */
-const QUOTED = /"(?:[^"\\\n]|\\.)*"/g;
+/**
+ * A name in quotes, on one line (`\"` and `\\` inside it are the characters
+ * themselves): only where a recipient starts, closed, and with its `<` next.
+ * Any other quote is a character like the rest and holds nothing together.
+ */
+const QUOTED = /(^|[,;\n])[^\S\n]*"(?:[^"\\\n]|\\.)*"(?=\s*<)/g;
+
+/** The same text, same length, with every quoted name blanked. */
+const withoutNames = (text: string) => text.replace(QUOTED, (all: string, before: string) => before + 'x'.repeat(all.length - before.length));
 
 /** The pieces between commas, semicolons and new lines; one inside a quoted name ("Doğan, Ahmet") splits nothing. */
 function pieces(text: string): string[] {
-  const separators = text.replace(QUOTED, (quoted) => 'x'.repeat(quoted.length)).matchAll(/[,;\n]/g);
   const out: string[] = [];
   let from = 0;
-  for (const { index } of separators) {
+  for (const { index } of withoutNames(text).matchAll(/[,;\n]/g)) {
     out.push(text.slice(from, index));
     from = index + 1;
   }
@@ -62,7 +68,7 @@ function pieces(text: string): string[] {
 
 /** Whether the text ends inside a quoted name: a comma typed now belongs to the name. */
 function insideQuotes(text: string): boolean {
-  return text.replace(QUOTED, '').includes('"');
+  return /(?:^|[,;\n])[^\S\n]*"(?:[^"\\\n]|\\.)*\\?$/.test(withoutNames(text));
 }
 
 /** Everything typed or pasted at once, split on commas, semicolons and new lines outside quotes. */

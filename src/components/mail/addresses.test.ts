@@ -33,6 +33,10 @@ describe('reading recipients', () => {
     ]);
     // A quote never closed holds nothing together.
     assert.deepEqual(parseRecipients('"Doğan <a@ornek.com>, ali@ornek.com').map(({ address }) => address), ['a@ornek.com', 'ali@ornek.com']);
+    assert.deepEqual(parseRecipients('"Doğan <a@ornek.com>, "Ak <b@ornek.com>').map(({ address }) => address), ['a@ornek.com', 'b@ornek.com']);
+    assert.deepEqual(parseRecipients('"Doğan <a@ornek.com>, "Ak, Ece" <ece@ornek.com>').map(({ address }) => address), ['a@ornek.com', 'ece@ornek.com']);
+    // Nor does one inside a name written without quotes.
+    assert.deepEqual(parseRecipients('Ali "Can <a@ornek.com>, Ece" <ece@ornek.com>').map(({ address }) => address), ['a@ornek.com', 'ece@ornek.com']);
     assert.deepEqual(parseRecipients('"Doğan <a@ornek.com>\nali@ornek.com, "Ak, Ece" <ece@ornek.com>').map(({ address }) => address), ['a@ornek.com', 'ali@ornek.com', 'ece@ornek.com']);
   });
 
@@ -93,6 +97,7 @@ describe('keys in the recipient box', () => {
     assert.equal(at(',', '"Doğan'), null);
     assert.equal(at(';', '"Doğan'), null);
     assert.equal(at(',', '"Doğan, Ahmet" <a@ornek.com>'), 'commit');
+    assert.equal(at(',', 'Ali "Can" Ak "x <a@ornek.com>'), 'commit');
     assert.equal(at('Enter', '"Doğan'), 'commit');
   });
 
