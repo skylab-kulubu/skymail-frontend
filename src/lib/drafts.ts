@@ -258,6 +258,26 @@ export function draftSaveRequest(saved: DraftFields, current: DraftFields, revis
   return out;
 }
 
+/** A body's words alone: the backend's HTML filter and Exchange write the same text with other markup. */
+const wordsOf = (html: string) =>
+  html
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;|&#160;/g, ' ')
+    .replace(/&quot;|&#34;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/\s+/g, '');
+
+/**
+ * Whether a draft read back is the save whose answer never came: the
+ * revision right after the one it changed (`revision`), and what it said.
+ * Any other change is another window's.
+ */
+export function isLostSave(fresh: Draft, revision: number, sent: DraftFields): boolean {
+  const held = savedFieldsOf(fresh);
+  const sameFields = draftSaveRequest(sent, { ...held, bodyHtml: sent.bodyHtml }, fresh.revision) === null;
+  return fresh.revision === revision + 1 && sameFields && wordsOf(held.bodyHtml) === wordsOf(sent.bodyHtml);
+}
+
 /** The text a body holds, its signature left out. */
 function bodyText(html: string): string {
   return html

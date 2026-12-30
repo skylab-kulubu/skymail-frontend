@@ -159,6 +159,43 @@ test("a draft changed in another window is said so; its last text opens on reque
   await expect(other.getByRole("textbox", { name: "Konu" })).toHaveValue(`${subject} A`);
 });
 
+test("a save whose answer is lost is the window's own: no other window is blamed, and the message goes", async ({ page, signIn }) => {
+  await signIn("dkHolder");
+  const subject = "Kayıp yanıt";
+  await write(page, { to: "ece@ornek-sirket.com", subject, text: "Bir." });
+  const id = await draftOf(page, subject);
+  // The save reaches the backend; its answer does not come back.
+  await page.route(`**/api/mail/v1/me/drafts/${id}`, async (route) => {
+    if (route.request().method() !== "PATCH") return route.continue();
+    await page.unroute(`**/api/mail/v1/me/drafts/${id}`);
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  await page.getByRole("textbox", { name: "Konu" }).fill(`${subject} 2`);
+  await expect(page.getByText("Taslak kaydedilemedi; bağlantı geri gelince yeniden denenecek.")).toBeVisible();
+  await page.getByRole("textbox", { name: "Konu" }).fill(`${subject} 3`);
+  await sendButton(page).click();
+  await expect(outcome(page)).toHaveText("Gönderildi.");
+  expect(await sendsOf(page, `${subject} 3`)).toHaveLength(1);
+  const saves = (await backendLog(page)).drafts.filter((c) => c.id === id && c.action === "save").map((c) => c.request);
+  expect(saves).toEqual([
+    { subject: `${subject} 2`, revision: 1 },
+    { subject: `${subject} 3`, revision: 2 },
+  ]);
+});
+
+test("the window cannot be closed, nor its draft deleted, while the send goes", async ({ page, signIn }) => {
+  await signIn("member");
+  const subject = "e2e: yavaş, kapanmaz";
+  await write(page, { to: "ece@ornek-sirket.com", subject, text: "Deneme" });
+  await draftOf(page, subject);
+  await expect(page.getByRole("button", { name: "Kapat" })).toBeEnabled();
+  await sendButton(page).click();
+  await expect(page.getByRole("button", { name: "Kapat" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Taslağı sil" })).toBeDisabled();
+  await expect(outcome(page)).toHaveText("Gönderildi.");
+});
+
 test("with 200 drafts already the window still sends, straight away, its files with it", async ({ page, signIn }) => {
   await signIn("member");
   const subject = "e2e: taslak dolu";

@@ -11,6 +11,7 @@ import {
   draftSummary,
   draftWire,
   hasContent,
+  isLostSave,
   newDraftRequest,
   savedFieldsOf,
   textWritten,
@@ -182,5 +183,23 @@ describe("a box's calls", () => {
     assert.equal(draftProblemText('mail.original_gone', 409, 'forward'), 'İletilen ileti artık yok.');
     assert.equal(draftProblemText('', 0), 'Taslak kaydedilemedi; bağlantı geri gelince yeniden denenecek.');
     assert.equal(draftProblemText('', 401), 'Oturumun sona erdi. Sayfayı yenileyip yeniden gir.');
+  });
+});
+
+describe('a save whose answer never came', () => {
+  const sent = { from: 'ali.veli@yildizskylab.com', to: [{ address: 'ece@ornek.com' }], cc: [], bcc: [], subject: 'Afiş', bodyHtml: '<div>Merhaba &amp; <b>selam</b></div><div data-signature="">--<br>Ali</div>' };
+  const read = (patch: Record<string, unknown> = {}) =>
+    draftFrom({ id: 12, revision: 4, from: sent.from, to: sent.to, cc: [], bcc: [], subject: 'Afiş', body: { content_type: 'html', content: '<html><body>\n<div>Merhaba&nbsp;&amp; <strong>selam</strong></div>\n<div>--<br/>Ali</div></body></html>' }, ...patch })!;
+
+  it('is found on the draft: the next revision, saying what was sent, in the backend’s own markup', () => {
+    assert.equal(isLostSave(read(), 3, sent), true);
+  });
+
+  it('is not another window’s change, nor a save that never arrived', () => {
+    assert.equal(isLostSave(read({ revision: 3 }), 3, sent), false);
+    assert.equal(isLostSave(read({ revision: 5 }), 3, sent), false);
+    assert.equal(isLostSave(read({ subject: 'Afiş 2' }), 3, sent), false);
+    assert.equal(isLostSave(read({ to: [] }), 3, sent), false);
+    assert.equal(isLostSave(read({ body: { content_type: 'html', content: '<div>Başka metin</div>' } }), 3, sent), false);
   });
 });
