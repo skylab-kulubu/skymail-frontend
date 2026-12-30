@@ -134,6 +134,31 @@ test("YK opens a message for all of YK, assigns it and takes it back", async ({ 
   expect(unassigned[0]).toMatchObject({ message_ids: [2001], addresses: [KAGAN] });
 });
 
+test("Ata takes 20 people at a time, as the backend does, and says so at the 21st", async ({ page, signIn }) => {
+  // ykNoAddress is offered 21 people more (fake-backend.mjs); nothing is saved.
+  await signIn("ykNoAddress");
+  await page.goto("/team/assigned?thread=204");
+  await pane(page).getByRole("button", { name: "Ata", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Ata" });
+  const people = dialog.getByRole("combobox", { name: "Kişiler" });
+  const pick = async (n: number) => {
+    const name = `Kalabalık ${String(n).padStart(2, "0")}`;
+    await people.fill(name);
+    await page.getByRole("option", { name }).click();
+  };
+  const chosen = dialog.getByRole("button", { name: /^Kalabalık .* çıkar$/ });
+  for (let n = 1; n <= 20; n += 1) await pick(n);
+  await expect(chosen).toHaveCount(20);
+  await expect(dialog.getByText("Bir seferde en çok 20 kişi")).toHaveCount(0);
+  await pick(21);
+  await expect(dialog.getByText("Bir seferde en çok 20 kişi")).toBeVisible();
+  await expect(chosen).toHaveCount(20);
+  await page.keyboard.press("Escape");
+  await chosen.first().click();
+  await expect(chosen).toHaveCount(19);
+  await expect(dialog.getByText("Bir seferde en çok 20 kişi")).toHaveCount(0);
+});
+
 test("YK replies as info@ from the team box; the draft is the team's", async ({ page, signIn }) => {
   await signIn("yk");
   await page.goto("/team/assigned?thread=204");

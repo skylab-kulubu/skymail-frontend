@@ -18,8 +18,8 @@ export type AssignmentPlan = Readonly<{ add: AssignmentCall | null; remove: read
 
 export type AssignOutcome = Readonly<{ ok: true }> | Readonly<{ ok: false; status: number; code?: string; address?: string }>;
 
-/** The most addresses one call carries. */
-export const MAX_ASSIGNEES = 50;
+/** The most addresses one call carries, skymail-backend's own limit (mail.MaxAssignees). */
+export const MAX_ASSIGNEES = 20;
 
 const ADDRESS = /^[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,190}$/;
 
@@ -66,12 +66,13 @@ export function assignmentPlan(messages: readonly Pick<MailMessage, 'id' | 'assi
   const remove: AssignmentCall[] = [];
   for (const message of messages) {
     const addresses = (message.assignedTo ?? []).filter((address) => taken.includes(address));
-    if (addresses.length > 0) remove.push({ messageId: message.id, addresses });
+    // Given in more than one round, a message may carry more than one call takes back.
+    for (let at = 0; at < addresses.length; at += MAX_ASSIGNEES) remove.push({ messageId: message.id, addresses: addresses.slice(at, at + MAX_ASSIGNEES) });
   }
   return { add: latest && added.length > 0 ? { messageId: latest.id, addresses: added } : null, remove };
 }
 
-/** A call as the page sent it, when it is one: a message id and 1 to 50 club addresses. */
+/** A call as the page sent it, when it is one: a message id and 1 to 20 club addresses. */
 export function validCall(value: unknown): AssignmentCall | null {
   if (!value || typeof value !== 'object') return null;
   const { messageId, addresses } = value as Record<string, unknown>;

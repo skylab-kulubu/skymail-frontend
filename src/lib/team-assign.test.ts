@@ -30,9 +30,18 @@ describe('Ata in the team box', () => {
     assert.deepEqual(assignmentPlan([], [ALI]), { add: null, remove: [] });
   });
 
+  it('takes back as many addresses a call as the backend takes', () => {
+    const many = Array.from({ length: 23 }, (_, i) => `uye${i}@yildizskylab.com`);
+    assert.deepEqual(assignmentPlan([{ id: '1', assignedTo: many }], []).remove, [
+      { messageId: '1', addresses: many.slice(0, 20) },
+      { messageId: '1', addresses: many.slice(20) },
+    ]);
+  });
+
   it('takes a call as sent only with a message id and club addresses', () => {
     assert.deepEqual(validCall({ messageId: '42', addresses: [ALI] }), { messageId: '42', addresses: [ALI] });
-    for (const bad of [null, {}, { messageId: '0', addresses: [ALI] }, { messageId: '42', addresses: [] }, { messageId: '42', addresses: ['Ali <ali@x>'] }, { messageId: '42', addresses: Array(51).fill(ALI) }]) {
+    assert.equal(validCall({ messageId: '42', addresses: Array(20).fill(ALI) })?.addresses.length, 20);
+    for (const bad of [null, {}, { messageId: '0', addresses: [ALI] }, { messageId: '42', addresses: [] }, { messageId: '42', addresses: ['Ali <ali@x>'] }, { messageId: '42', addresses: Array(21).fill(ALI) }]) {
       assert.equal(validCall(bad), null, JSON.stringify(bad));
     }
   });
