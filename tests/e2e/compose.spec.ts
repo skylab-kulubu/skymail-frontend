@@ -240,6 +240,35 @@ test("a file taken off a draft goes by its id as Graph writes it (= and + in it)
   await expect(page.getByText("Kaldırılamadı.")).toHaveCount(0);
 });
 
+test("an upload that fails half way shows what the draft really holds; only what is shown goes", async ({ page, signIn }) => {
+  await signIn("member");
+  const subject = "Yarım ek";
+  await write(page, { to: "ece@ornek-sirket.com", subject, text: "Deneme" });
+  const id = await draftOf(page, subject);
+  const pdf = (name: string) => ({ name, mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") });
+  const attachments = page.getByRole("list", { name: "Ekler" });
+
+  // Taken back whole: both files are the window's own, failed.
+  await page.locator('input[type="file"]').setInputFiles([pdf("a.pdf"), pdf("düşen.pdf")]);
+  await expect(attachments.getByRole("button", { name: /^Yeniden dene/ })).toHaveCount(2);
+  await attachments.getByRole("button", { name: "Kaldır: a.pdf" }).click();
+  await attachments.getByRole("button", { name: "Kaldır: düşen.pdf" }).click();
+  await expect(attachments).toHaveCount(0);
+
+  // One could not be taken back: it is shown as the draft's, once, and taken off it.
+  await page.locator('input[type="file"]').setInputFiles([pdf("kalan.pdf"), pdf("düşen.pdf")]);
+  await expect(attachments.getByRole("button", { name: /^Yeniden dene/ })).toHaveCount(1);
+  await expect(attachments.getByText("kalan.pdf")).toHaveCount(1);
+  await attachments.getByRole("button", { name: "Kaldır: düşen.pdf" }).click();
+  await attachments.getByRole("button", { name: "Kaldır: kalan.pdf" }).click();
+  await expect(attachments).toHaveCount(0);
+  await expect.poll(async () => (await backendLog(page)).drafts.filter((c) => c.id === id && c.action === "detach").length).toBe(1);
+
+  await sendButton(page).click();
+  await expect(outcome(page)).toHaveText("Gönderildi.");
+  expect(await sendsOf(page, subject)).toMatchObject([{ draft: id, files: [] }]);
+});
+
 test("YK without an address writes as info@, in the team's drafts", async ({ page, signIn }) => {
   await signIn("ykNoAddress");
   await page.goto("/team/open");
