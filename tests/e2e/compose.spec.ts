@@ -165,14 +165,17 @@ test("a save whose answer is lost is the window's own: no other window is blamed
   await write(page, { to: "ece@ornek-sirket.com", subject, text: "Bir." });
   const id = await draftOf(page, subject);
   // The save reaches the backend; its answer does not come back.
+  let lost = 0;
   await page.route(`**/api/mail/v1/me/drafts/${id}`, async (route) => {
     if (route.request().method() !== "PATCH") return route.continue();
     await page.unroute(`**/api/mail/v1/me/drafts/${id}`);
-    await route.fetch();
+    // The browser adds Sec-Fetch-Site itself; without it the site refuses the save (403).
+    lost = (await route.fetch({ headers: { ...route.request().headers(), "sec-fetch-site": "same-origin" } })).status();
     await route.abort("connectionreset");
   });
   await page.getByRole("textbox", { name: "Konu" }).fill(`${subject} 2`);
   await expect(page.getByText("Taslak kaydedilemedi; bağlantı geri gelince yeniden denenecek.")).toBeVisible();
+  expect(lost).toBe(200);
   await page.getByRole("textbox", { name: "Konu" }).fill(`${subject} 3`);
   await sendButton(page).click();
   await expect(outcome(page)).toHaveText("Gönderildi.");
