@@ -19,7 +19,16 @@ export function isValidAddress(text: string): boolean {
   return text.length <= 254 && ADDRESS.test(text) && !text.includes('..');
 }
 
-export type ParsedRecipient = MailAddress & { valid: boolean };
+/** `respelled`: a named address was not taken as typed (smallLetters), so its chip writes it out. */
+export type ParsedRecipient = MailAddress & { valid: boolean; respelled?: true };
+
+/**
+ * An address in small letters. A capital İ is an i: toLowerCase alone leaves
+ * an i with a dot of its own over it, which looks right and reaches nobody.
+ */
+function smallLetters(address: string): string {
+  return address.normalize('NFC').toLowerCase().replace(/i\u0307/g, 'i');
+}
 
 /** One piece the person typed: `adres` or `Ad <adres>`. */
 export function parseRecipient(piece: string): ParsedRecipient | null {
@@ -27,18 +36,38 @@ export function parseRecipient(piece: string): ParsedRecipient | null {
   if (!text) return null;
   const angled = /^(.*?)<([^<>]+)>$/.exec(text);
   if (angled) {
-    const address = angled[2].trim().toLowerCase();
-    const name = angled[1].trim().replace(/^"(.*)"$/, '$1').trim();
-    return { ...(name ? { name } : {}), address, valid: isValidAddress(address) };
+    const typed = angled[2].trim();
+    const address = smallLetters(typed);
+    const name = angled[1].trim().replace(/^"(.*)"$/, (_, quoted: string) => quoted.replace(/\\(.)/g, '$1')).trim();
+    return { ...(name ? { name } : {}), address, valid: isValidAddress(address), ...(name && address !== typed.toLowerCase() ? { respelled: true } : {}) };
   }
-  const address = text.replace(/^mailto:/i, '').toLowerCase();
+  const address = smallLetters(text.replace(/^mailto:/i, ''));
   return { address, valid: isValidAddress(address) };
 }
 
-/** Everything typed or pasted at once, split on commas, semicolons and new lines. */
+/** A name in quotes, on one line (`\"` and `\\` inside it are the characters themselves). */
+const QUOTED = /"(?:[^"\\\n]|\\.)*"/g;
+
+/** The pieces between commas, semicolons and new lines; one inside a quoted name ("Doğan, Ahmet") splits nothing. */
+function pieces(text: string): string[] {
+  const separators = text.replace(QUOTED, (quoted) => 'x'.repeat(quoted.length)).matchAll(/[,;\n]/g);
+  const out: string[] = [];
+  let from = 0;
+  for (const { index } of separators) {
+    out.push(text.slice(from, index));
+    from = index + 1;
+  }
+  return [...out, text.slice(from)];
+}
+
+/** Whether the text ends inside a quoted name: a comma typed now belongs to the name. */
+function insideQuotes(text: string): boolean {
+  return text.replace(QUOTED, '').includes('"');
+}
+
+/** Everything typed or pasted at once, split on commas, semicolons and new lines outside quotes. */
 export function parseRecipients(text: string): ParsedRecipient[] {
-  return text
-    .split(/[,;\n]+/)
+  return pieces(text)
     .map(parseRecipient)
     .filter((recipient): recipient is ParsedRecipient => recipient !== null);
 }
@@ -101,7 +130,8 @@ export type RecipientKeyAction = 'commit' | 'choose' | 'remove-last' | 'next' | 
 
 /**
  * What a key does in the recipient box: Enter, a comma, a semicolon or Tab
- * turns the text into a chip (Enter takes the highlighted suggestion first),
+ * turns the text into a chip (Enter takes the highlighted suggestion first;
+ * a comma or a semicolon inside a quoted name is part of the name),
  * Backspace in an empty box removes the last chip, arrows move through the
  * suggestions and Esc closes them.
  */
@@ -112,7 +142,7 @@ export function recipientKeyAction({ key, value, highlighted, chips }: Recipient
       return value.trim() ? 'commit' : null;
     case ',':
     case ';':
-      return value.trim() ? 'commit' : null;
+      return value.trim() && !insideQuotes(value) ? 'commit' : null;
     case 'Tab':
       if (highlighted) return 'choose';
       return value.trim() ? 'commit' : null;

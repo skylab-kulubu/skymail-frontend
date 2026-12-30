@@ -25,6 +25,24 @@ describe('reading recipients', () => {
     assert.deepEqual(parseRecipients('mailto:ece@ornek.com,, ;'), [{ address: 'ece@ornek.com', valid: true }]);
   });
 
+  it('keeps a comma or a semicolon inside a quoted name', () => {
+    assert.deepEqual(parseRecipients('"Doğan, Ahmet" <a@ornek.com>, "Ak; \\"Ece\\"" <ece@ornek.com>;ali@ornek.com'), [
+      { name: 'Doğan, Ahmet', address: 'a@ornek.com', valid: true },
+      { name: 'Ak; "Ece"', address: 'ece@ornek.com', valid: true },
+      { address: 'ali@ornek.com', valid: true },
+    ]);
+    // A quote never closed holds nothing together.
+    assert.deepEqual(parseRecipients('"Doğan <a@ornek.com>, ali@ornek.com').map(({ address }) => address), ['a@ornek.com', 'ali@ornek.com']);
+    assert.deepEqual(parseRecipients('"Doğan <a@ornek.com>\nali@ornek.com, "Ak, Ece" <ece@ornek.com>').map(({ address }) => address), ['a@ornek.com', 'ali@ornek.com', 'ece@ornek.com']);
+  });
+
+  it('writes a capital İ in an address as i, composed or not', () => {
+    for (const typed of ['BİLGİ@x.com', 'BI\u0307LGI\u0307@x.com', 'bi\u0307lgi\u0307@x.com', 'mailto:BİLGİ@X.com', 'BILGI@x.com']) {
+      assert.deepEqual(parseRecipients(typed), [{ address: 'bilgi@x.com', valid: true }], typed);
+    }
+    assert.deepEqual(parseRecipients('İrem İnce <İREM@x.com>'), [{ name: 'İrem İnce', address: 'irem@x.com', valid: true, respelled: true }]);
+  });
+
   it('adds each address once', () => {
     const one = { address: 'ece@ornek.com', valid: true };
     assert.deepEqual(addRecipients([one], [{ address: 'ECE@ornek.com', valid: true }, { address: 'ali@ornek.com', valid: true }]), [
@@ -69,6 +87,13 @@ describe('keys in the recipient box', () => {
     assert.equal(at('Tab'), 'commit');
     assert.equal(at('Enter', 'ec', true), 'choose');
     assert.equal(at('Tab', 'ec', true), 'choose');
+  });
+
+  it('leaves a comma or a semicolon inside a quoted name in the text', () => {
+    assert.equal(at(',', '"Doğan'), null);
+    assert.equal(at(';', '"Doğan'), null);
+    assert.equal(at(',', '"Doğan, Ahmet" <a@ornek.com>'), 'commit');
+    assert.equal(at('Enter', '"Doğan'), 'commit');
   });
 
   it('lets Enter and Tab through when nothing is typed', () => {
