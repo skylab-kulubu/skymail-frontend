@@ -13,7 +13,9 @@ import {
   hasContent,
   isLostSave,
   newDraftRequest,
+  ownFiles,
   savedFieldsOf,
+  saysTheSame,
   textWritten,
 } from './drafts';
 import { textAsHtml } from '@/components/mail/compose';
@@ -195,11 +197,42 @@ describe('a save whose answer never came', () => {
     assert.equal(isLostSave(read(), 3, sent), true);
   });
 
+  it('says the same whatever the markup; another word, recipient or subject does not', () => {
+    const held = savedFieldsOf(read());
+    assert.equal(saysTheSame(sent, held), true);
+    assert.equal(saysTheSame(sent, { ...held, bodyHtml: held.bodyHtml.replace('selam', 'selamlar') }), false);
+    assert.equal(saysTheSame(sent, { ...held, cc: [{ address: 'ali@ornek.com' }] }), false);
+    assert.equal(saysTheSame(sent, { ...held, subject: 'Afiş 2' }), false);
+  });
+
   it('is not another window’s change, nor a save that never arrived', () => {
     assert.equal(isLostSave(read({ revision: 3 }), 3, sent), false);
     assert.equal(isLostSave(read({ revision: 5 }), 3, sent), false);
     assert.equal(isLostSave(read({ subject: 'Afiş 2' }), 3, sent), false);
     assert.equal(isLostSave(read({ to: [] }), 3, sent), false);
     assert.equal(isLostSave(read({ body: { content_type: 'html', content: '<div>Başka metin</div>' } }), 3, sent), false);
+  });
+});
+
+describe('ownFiles', () => {
+  const held = (id: string, name: string) => ({ id, name, contentType: 'application/pdf', size: 1 });
+  const failed = (name: string) => ({ name, status: 'error' });
+
+  it('keeps a file that did not upload, and drops the one the draft got after all', () => {
+    const old = { name: 'eski.pdf', status: 'ready', serverId: 'g1' };
+    const list = [old, failed('a.pdf'), failed('b.pdf')];
+    assert.deepEqual(ownFiles(list, [held('g1', 'eski.pdf')]), [failed('a.pdf'), failed('b.pdf')]);
+    assert.deepEqual(ownFiles(list, [held('g1', 'eski.pdf'), held('g2', 'a.pdf')]), [failed('b.pdf')]);
+  });
+
+  it('tells files of one name apart: a known one of the draft is not the failed one', () => {
+    const list = [{ name: 'a.pdf', status: 'ready', serverId: 'g1' }, failed('a.pdf'), failed('a.pdf')];
+    assert.equal(ownFiles(list, [held('g1', 'a.pdf')]).length, 2);
+    assert.equal(ownFiles(list, [held('g1', 'a.pdf'), held('g2', 'a.pdf')]).length, 1);
+  });
+
+  it('keeps a file still on its way; a name written in another Unicode form is the same', () => {
+    assert.deepEqual(ownFiles([{ name: 'a.pdf', status: 'uploading' }], [held('g1', 'a.pdf')]), [{ name: 'a.pdf', status: 'uploading' }]);
+    assert.deepEqual(ownFiles([failed('afi\u0073\u0327.pdf')], [held('g1', 'afi\u015f.pdf')]), []);
   });
 });

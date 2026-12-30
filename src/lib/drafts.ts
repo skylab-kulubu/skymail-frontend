@@ -267,15 +267,40 @@ const wordsOf = (html: string) =>
     .replace(/&#39;|&apos;/g, "'")
     .replace(/\s+/g, '');
 
+/** Whether two states of a draft say the same: recipients, subject, and the body's words. */
+export function saysTheSame(a: DraftFields, b: DraftFields): boolean {
+  return draftSaveRequest(a, { ...b, bodyHtml: a.bodyHtml }, 1) === null && wordsOf(a.bodyHtml) === wordsOf(b.bodyHtml);
+}
+
 /**
  * Whether a draft read back is the save whose answer never came: the
  * revision right after the one it changed (`revision`), and what it said.
  * Any other change is another window's.
  */
 export function isLostSave(fresh: Draft, revision: number, sent: DraftFields): boolean {
-  const held = savedFieldsOf(fresh);
-  const sameFields = draftSaveRequest(sent, { ...held, bodyHtml: sent.bodyHtml }, fresh.revision) === null;
-  return fresh.revision === revision + 1 && sameFields && wordsOf(held.bodyHtml) === wordsOf(sent.bodyHtml);
+  return fresh.revision === revision + 1 && saysTheSame(sent, savedFieldsOf(fresh));
+}
+
+/** An attachment as the window's list has it: the draft's (`serverId`), or a file of the window's own. */
+type ListedFile = Readonly<{ name: string; status: string; serverId?: string; carriedId?: string }>;
+
+/**
+ * The window's own files that stay in its list once the list is made again
+ * from what the draft holds (`held`): not the draft's, which `held` says, nor
+ * one whose upload failed though the draft got it after all (told by its
+ * name, among those the window did not know of). So a file the draft holds is
+ * always shown as the draft's, and can be taken off it.
+ */
+export function ownFiles<T extends ListedFile>(current: readonly T[], held: readonly DraftAttachment[]): T[] {
+  const known = new Set(current.map((item) => item.serverId));
+  const arrived = held.filter((attachment) => !known.has(attachment.id)).map((attachment) => attachment.name.normalize());
+  return current.filter((item) => {
+    if (item.serverId || item.carriedId) return false;
+    const at = item.status === 'error' ? arrived.indexOf(item.name.normalize()) : -1;
+    if (at < 0) return true;
+    arrived.splice(at, 1);
+    return false;
+  });
 }
 
 /** The text a body holds, its signature left out. */

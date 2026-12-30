@@ -15,9 +15,14 @@ export type RequestOptions = Readonly<{
   message?: unknown;
   /** A send's Idempotency-Key. */
   key?: string;
+  /** The most this waits for an answer, in milliseconds; past it there is none (status 0). */
+  timeout?: number;
   /** The upload's progress, 0 to 100. */
   progress?: (percent: number) => void;
 }>;
+
+/** How long a send is waited for: the site answers within 5 minutes itself (src/app/api/mail), so this ends only a dead connection's. */
+export const SEND_WAIT_MS = 6 * 60_000;
 
 /** One request to /api/mail<path> (the backend's path, with its query). */
 export function request(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, options: RequestOptions = {}): Promise<Answer> {
@@ -25,6 +30,7 @@ export function request(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: strin
     const xhr = new XMLHttpRequest();
     xhr.open(method, `${MAIL_FILE_PREFIX}${path}`);
     xhr.setRequestHeader('Accept', 'application/json');
+    if (options.timeout) xhr.timeout = options.timeout;
     if (options.key) xhr.setRequestHeader('Idempotency-Key', options.key);
     const progress = options.progress;
     if (progress) {
