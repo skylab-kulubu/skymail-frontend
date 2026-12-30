@@ -153,7 +153,6 @@ test("Ata takes 20 people at a time, as the backend does, and says so at the 21s
   await pick(21);
   await expect(dialog.getByText("Bir seferde en çok 20 kişi")).toBeVisible();
   await expect(chosen).toHaveCount(20);
-  await page.keyboard.press("Escape");
   await chosen.first().click();
   await expect(chosen).toHaveCount(19);
   await expect(dialog.getByText("Bir seferde en çok 20 kişi")).toHaveCount(0);
