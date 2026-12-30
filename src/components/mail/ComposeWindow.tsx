@@ -17,6 +17,7 @@ import {
   hasContent,
   MAILBOX_BASE,
   newDraftRequest,
+  ownFiles,
   textWritten,
   savedFieldsOf,
   type AnswerMode,
@@ -511,6 +512,33 @@ export function ComposeWindow({ box, boxByFrom = false, start, fromOptions, sign
     if (!draftsOff.current) void enqueue(() => upload(items));
   };
 
+  /** The list as the draft holds it: its files, then the window's own that are not on it. */
+  const showHeld = (held: readonly DraftAttachment[]) => setFiles((current) => [...held.map(serverItem), ...ownFiles(current, held)]);
+
+  /**
+   * After an upload that failed, or whose answer did not come: what the draft
+   * really holds is read and shown, never guessed. Its revision may have moved
+   * for its files alone; a text changed too is another window's.
+   */
+  async function readHeld(): Promise<void> {
+    if (!draft.current) return;
+    const answer = await request('GET', pathsNow().draft(draft.current.id));
+    const fresh = answer.status === 200 ? draftFrom(answer.body) : null;
+    // Not read: if files were left on it the backend moved its revision, and the send is refused (mail.draft_changed).
+    if (!fresh?.attachments) return;
+    showHeld(fresh.attachments);
+    if (fresh.revision === draft.current.revision) return;
+    if (saved.current && !draftSaveRequest(saved.current, savedFieldsOf(fresh), fresh.revision)) {
+      draft.current = { id: fresh.id, revision: fresh.revision };
+      setQuoteOn(fresh.quote !== 'none');
+      return;
+    }
+    blocked.current = true;
+    conflictRef.current = true;
+    stopTimer();
+    setConflict({ revision: fresh.revision });
+  }
+
   /** Puts `items` on the draft, in the queue; the draft's answer lists every file it holds. */
   async function upload(items: readonly Item[]): Promise<void> {
     const ids = new Set(items.map((item) => item.id));
@@ -533,7 +561,6 @@ export function ComposeWindow({ box, boxByFrom = false, start, fromOptions, sign
       setFiles((current) => [...(kept.attachments ?? []).map(serverItem), ...current.filter((item) => !item.serverId && !item.carriedId && !ids.has(item.id))]);
       return;
     }
-    if (refusedDraft(answer)) return;
     const problem = sendProblemFrom(answer.status, answer.body);
     const blockedIndex = problem.code === 'mail.attachment_blocked' && typeof problem.params.index === 'number' ? problem.params.index : -1;
     setFiles((current) =>
@@ -544,6 +571,9 @@ export function ComposeWindow({ box, boxByFrom = false, start, fromOptions, sign
         return { ...item, status: 'error', progress: undefined, error };
       }),
     );
+    if (refusedDraft(answer)) return;
+    // Refused before anything was put on the draft, or the backend tried and failed.
+    if (answer.status === 0 || answer.status >= 500) await readHeld();
   }
 
   const retryAttachment = (id: string) => {
@@ -777,15 +807,26 @@ export function ComposeWindow({ box, boxByFrom = false, start, fromOptions, sign
       setRound((value) => value + 1);
     });
 
-  /** Another window changed the draft: this window's text is saved over it. */
+  /** Another window changed the draft: this window's text is saved over it. Its files stay the draft's, and are shown. */
   const keepMine = () => {
-    if (!conflict || !draft.current) return;
-    draft.current = { ...draft.current, revision: conflict.revision };
-    blocked.current = false;
-    conflictRef.current = false;
-    setConflict(null);
-    setFeedback(null);
-    void enqueue(() => save({ full: true }));
+    if (!conflict) return;
+    const { revision } = conflict;
+    void enqueue(async () => {
+      if (!draft.current || !conflictRef.current) return;
+      const answer = await request('GET', pathsNow().draft(draft.current.id));
+      const fresh = answer.status === 200 ? draftFrom(answer.body) : null;
+      if (!fresh?.attachments) {
+        if (!refusedDraft(answer)) setSaveError(draftProblemText(sendProblemFrom(answer.status, answer.body).code, answer.status));
+        return;
+      }
+      showHeld(fresh.attachments);
+      draft.current = { ...draft.current, revision };
+      blocked.current = false;
+      conflictRef.current = false;
+      setConflict(null);
+      setFeedback(null);
+      await save({ full: true });
+    });
   };
 
   const startOver = () => {

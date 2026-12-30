@@ -258,6 +258,28 @@ export function draftSaveRequest(saved: DraftFields, current: DraftFields, revis
   return out;
 }
 
+/** An attachment as the window's list has it: the draft's (`serverId`), or a file of the window's own. */
+type ListedFile = Readonly<{ name: string; status: string; serverId?: string; carriedId?: string }>;
+
+/**
+ * The window's own files that stay in its list once the list is made again
+ * from what the draft holds (`held`): not the draft's, which `held` says, nor
+ * one whose upload failed though the draft got it after all (told by its
+ * name, among those the window did not know of). So a file the draft holds is
+ * always shown as the draft's, and can be taken off it.
+ */
+export function ownFiles<T extends ListedFile>(current: readonly T[], held: readonly DraftAttachment[]): T[] {
+  const known = new Set(current.map((item) => item.serverId));
+  const arrived = held.filter((attachment) => !known.has(attachment.id)).map((attachment) => attachment.name.normalize());
+  return current.filter((item) => {
+    if (item.serverId || item.carriedId) return false;
+    const at = item.status === 'error' ? arrived.indexOf(item.name.normalize()) : -1;
+    if (at < 0) return true;
+    arrived.splice(at, 1);
+    return false;
+  });
+}
+
 /** The text a body holds, its signature left out. */
 function bodyText(html: string): string {
   return html
