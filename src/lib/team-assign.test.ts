@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { assigneeItems, assigneesFrom, assigneesOf, assignFailureText, assignmentPlan, validCall } from './team-assign';
+import { assigneeItems, assigneesFrom, assigneesOf, assignFailureText, assignmentPlan, runAssignment, validCall, type AssignOutcome } from './team-assign';
 
 const ALI = 'ali.veli@yildizskylab.com';
 const AYSE = 'ayse.yilmaz@yildizskylab.com';
@@ -50,6 +50,28 @@ describe('Ata in the team box', () => {
     assert.equal(assignFailureText({ ok: false, status: 409, code: 'mail.assignee_not_active', address: ALI }), `${ALI} etkin bir adres değil.`);
     assert.equal(assignFailureText({ ok: false, status: 403 }), 'Bu işlem için yetkin yok.');
     assert.equal(assignFailureText({ ok: false, status: 502 }), 'Atama kaydedilemedi. Yeniden dene.');
+  });
+
+  it('says what was saved when a later call is refused', async () => {
+    const call = (messageId: string) => ({ messageId, addresses: [ALI] });
+    const refusedAt = (at: number, status = 502) => {
+      const sent: string[] = [];
+      return {
+        sent,
+        send: async (way: string, { messageId }: { messageId: string }): Promise<AssignOutcome> => (sent.push(`${way} ${messageId}`) === at ? { ok: false, status } : { ok: true }),
+      };
+    };
+    const told = async (add: ReturnType<typeof call> | null, remove: ReturnType<typeof call>[], at: number, status?: number) => {
+      const calls = refusedAt(at, status);
+      const outcome = await runAssignment(add, remove, calls.send);
+      return [outcome.ok ? null : assignFailureText(outcome), calls.sent];
+    };
+    assert.deepEqual(await told(call('3'), [call('1'), call('2')], 2), ['Bir kısmı atandı. Kalanlar için yeniden dene.', ['assign 3', 'unassign 1']]);
+    assert.deepEqual(await told(null, [call('1'), call('1')], 2), ['Bir kısmı çıkarıldı. Kalanlar için yeniden dene.', ['unassign 1', 'unassign 1']]);
+    assert.deepEqual(await told(call('3'), [call('1')], 2, 401), ['Bir kısmı atandı. Oturumun sona erdi. Sayfayı yenile.', ['assign 3', 'unassign 1']]);
+    // Nothing saved yet: as before.
+    assert.deepEqual(await told(call('3'), [call('1')], 1), ['Atama kaydedilemedi. Yeniden dene.', ['assign 3']]);
+    assert.deepEqual(await told(call('3'), [call('1')], 9), [null, ['assign 3', 'unassign 1']]);
   });
 
   it('offers the active addresses by their owners\' names, keeping a former assignee by address', () => {

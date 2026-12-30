@@ -14,7 +14,7 @@ import { pageAccess } from '@/lib/access-server';
 import { callBackend } from '@/lib/api/backend';
 import { sessionToken } from '@/lib/auth/server-token';
 import { isStateAction, validIds, type ActionOutcome, type StateAction } from '@/lib/mail-state';
-import { validCall, type AssignmentPlan, type AssignOutcome } from '@/lib/team-assign';
+import { runAssignment, validCall, type AssignmentPlan, type AssignOutcome } from '@/lib/team-assign';
 import { backendUrl } from '@/lib/runtime-config';
 
 async function post<T>(path: string, body: unknown) {
@@ -70,7 +70,8 @@ export async function emptyTeamTrash(): Promise<ActionOutcome> {
  * A conversation's assignees changed (src/lib/team-assign.ts assignmentPlan):
  * the new ones given the latest message (POST …/assign), the ones taken off
  * taken back from each message that carries them (POST …/unassign). Stops at
- * the first refusal; the page reads the conversation again either way.
+ * the first refusal, saying what was saved before it; the page reads the
+ * conversation again either way.
  */
 export async function setTeamAssignees(plan: AssignmentPlan): Promise<AssignOutcome> {
   const add = plan?.add === null ? null : validCall(plan?.add);
@@ -79,13 +80,10 @@ export async function setTeamAssignees(plan: AssignmentPlan): Promise<AssignOutc
     return { ok: false, status: 400 };
   }
   if (!(await teamWriter())) return { ok: false, status: 403 };
-  const calls = [...(add ? [{ way: 'assign', call: add }] : []), ...remove.map((call) => ({ way: 'unassign', call: call! }))];
-  for (const { way, call } of calls) {
+  return runAssignment(add, remove.map((call) => call!), async (way, call) => {
     const result = await post<unknown>(`/v1/team/messages/${call.messageId}/${way}`, { addresses: call.addresses });
-    if (!result.ok) {
-      const address = typeof result.params?.address === 'string' ? result.params.address : undefined;
-      return { ok: false, status: result.status, ...(result.code ? { code: result.code } : {}), ...(address ? { address } : {}) };
-    }
-  }
-  return { ok: true };
+    if (result.ok) return { ok: true };
+    const address = typeof result.params?.address === 'string' ? result.params.address : undefined;
+    return { ok: false, status: result.status, ...(result.code ? { code: result.code } : {}), ...(address ? { address } : {}) };
+  });
 }
