@@ -141,6 +141,7 @@ export function MailboxView({
   // A reply or a forward being written beside the list; the list is read again when its window closes.
   const [answering, setAnswering] = useState<{ messageId: string; mode: AnswerMode } | null>(null);
   const stale = useRef(false);
+  const listColumn = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -164,6 +165,14 @@ export function MailboxView({
   }, [list]);
 
   const go = useCallback((next: Partial<MailQuery>) => router.push(mailHref(path, { ...query, ...next }), { scroll: false }), [path, query, router]);
+
+  // The page in the address is past the last one (its conversations were all filed): the last one opens,
+  // once nothing is open beside the list.
+  const totalPages = list ? pageCount(list.total, list.pageSize) : 1;
+  const past = list !== null && openId === null && list.items.length === 0 && list.page > totalPages;
+  useEffect(() => {
+    if (past) router.replace(mailHref(path, { ...query, page: totalPages }), { scroll: false });
+  }, [past, totalPages, path, query, router]);
 
   // The phone's search box follows the address (a chip taken off, the top bar's search).
   useEffect(() => setPhoneQuery(query.q ?? ''), [query.q]);
@@ -281,7 +290,7 @@ export function MailboxView({
     const next = items[Math.min(items.length - 1, Math.max(0, at === -1 ? 0 : at + by))];
     if (next && next.id !== openId) {
       setFollowCurrent(true);
-      go({ thread: next.id });
+      go(drafts ? { draft: next.id } : { thread: next.id });
     }
   };
 
@@ -290,13 +299,15 @@ export function MailboxView({
     boxes.find((box) => box.offsetParent !== null)?.focus();
   };
 
-  const writing = answering !== null || (drafts && openId !== null);
+  // A draft is open beside the list: j and k walk the list only while focus is in it, so a stray key
+  // never leaves the text being written, and no other key does anything.
+  const draftOpen = drafts && openId !== null;
+  const inList = () => listColumn.current?.contains(document.activeElement) ?? false;
   useMailShortcuts(
     {
-      next: () => step(1),
-      previous: () => step(-1),
-      search: focusSearch,
-      help: () => setHelp(true),
+      next: () => (!draftOpen || inList()) && step(1),
+      previous: () => (!draftOpen || inList()) && step(-1),
+      ...(draftOpen ? {} : { search: focusSearch, help: () => setHelp(true) }),
       ...(writable && openId && !drafts
         ? {
             archive: view === 'trash' ? undefined : () => void onAction(view === 'archive' ? 'unarchive' : 'archive'),
@@ -307,7 +318,7 @@ export function MailboxView({
         : {}),
     },
     // A stray key never files the message behind the text being written.
-    !writing,
+    answering === null,
   );
 
   const submitPhoneSearch = (event: FormEvent<HTMLFormElement>) => {
@@ -320,7 +331,6 @@ export function MailboxView({
   // Why the open conversation is in the team box and whom it was given to: its latest message's hint, every assignee.
   const hint = box === 'team' ? messages?.at(-1)?.hint : undefined;
   const assignedTo = box === 'team' && messages ? assigneesOf(messages) : undefined;
-  const totalPages = list ? pageCount(list.total, list.pageSize) : 1;
   const subject = messages?.at(-1)?.subject;
 
   const toolbar = (
@@ -360,7 +370,7 @@ export function MailboxView({
 
   return (
     <AppShellFill className="gap-0 overflow-hidden rounded-lg border border-border bg-card md:flex-row">
-      <div className={cn('flex min-h-0 flex-col lg:w-[26rem] lg:shrink-0 lg:border-r lg:border-border xl:w-[30rem]', openId ? 'hidden lg:flex' : 'flex flex-1 lg:flex-none')}>
+      <div ref={listColumn} className={cn('flex min-h-0 flex-col lg:w-[26rem] lg:shrink-0 lg:border-r lg:border-border xl:w-[30rem]', openId ? 'hidden lg:flex' : 'flex flex-1 lg:flex-none')}>
         {failure ? (
           <Notice tone="warning" role="alert" className="m-2">
             {failure}
@@ -389,7 +399,7 @@ export function MailboxView({
                   </>
                 ) : null
               }
-              emptyTitle={searching ? 'Eşleşen ileti yok' : 'Burada ileti yok'}
+              emptyTitle={past ? 'Önceki sayfa açılıyor…' : searching ? 'Eşleşen ileti yok' : 'Burada ileti yok'}
               emptyIcon={searching ? SearchX : undefined}
             />
             {totalPages > 1 ? (
