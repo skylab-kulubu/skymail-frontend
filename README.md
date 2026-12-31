@@ -292,7 +292,8 @@ Bir görünüm (`/inbox`, `/people/:sub/inbox`…) konuşma listesi ve yanında 
 - `/threads/:id` kutu söylemez: yazma izni arka ucun yanıtından (`writable`) gelir; gelmezse yazma düğmesi çizilmez ("Postalarımda aç" kişinin kendi görünümüne götürür).
 - Gövde yalnız `SafeHtmlFrame`'in sandbox çerçevesinde; konu, ön izleme, adresler ve ek adları düz metin. Uzak görseller arka ucun görsel vekilinden gelir (`data-skymail-remote-src`), "Görselleri göster"e basılınca ve aynı anda en çok 8 tane; çerçevenin politikası `img-src`'yi dışarı hiç açmaz.
 - Dosya yolu `/api/mail/v1/…`: tarayıcı arka uca gitmez; bu yol yalnız bir iletinin gövdesini, bir eki ve bir uzak görseli geçirir (`src/lib/api/mail.ts` `fileRequest`), oturumun token'ıyla. Ekin türü, `Content-Disposition`'ı ve `sandbox`'ı arka ucun koyduğu gibidir. PDF sayfada ön izlenmez, indirilir; görseller ön izlenir.
-- Klavye: `j`/`k` sonraki/önceki konuşma, `e` arşiv, `#` çöp, `s` yıldız, `/` arama, `?` liste.
+- Son sayfadaki konuşmaların hepsi taşınınca (arşiv, çöp) liste kalan son sayfaya döner.
+- Klavye: `j`/`k` sonraki/önceki konuşma (Taslaklar'da taslak; taslak açıkken yalnız odak listedeyken), `e` arşiv, `#` çöp, `s` yıldız, `/` arama, `?` liste.
 
 ### Yazma
 
@@ -309,7 +310,7 @@ Yazma penceresi (`ComposeWindow`) `/compose`'ta tam sayfa, listenin yanında (ok
 ### info@ / Sahipsiz ve Adresler
 
 - Ekip kutusu `/team/...` (`GET /v1/team/threads`, `…/search`, `…/counts`): Açık'ta süzgeç (Tümü / info@ / Sahipsiz, `?source=`), okuma bölmesinde ipucu (Bcc ile geldi, Bırakılmış adres, info@'ya geldi) ve "Atanan: …". Durum bütün YK için tek: okundu, yıldız, arşiv, çöp `POST /v1/team/messages/batch`, `…/trash/empty` (server action). DK salt okur: yazma düğmesi yok, açmak okundu yapmaz; ekip taslaklarını salt okur görür.
-- Ata: etkin adreslerden çoklu seçim (`GET /v1/addresses?state=active`); yeni kişiye konuşmanın son iletisi atanır (`POST …/assign`), çıkarılan kişi onu taşıyan her iletiden geri alınır (`POST …/unassign`).
+- Ata: etkin adreslerden çoklu seçim (`GET /v1/addresses?state=active`); yeni kişiye konuşmanın son iletisi atanır (`POST …/assign`), çıkarılan kişi onu taşıyan her iletiden geri alınır (`POST …/unassign`). Arka uçtaki gibi bir seferde en çok 20 kişi.
 - Adresler (YK yazar, DK bütün ekranı salt okur görür; DK'nın yazma action'ı arka uca gitmez): bütün adresler, özet şeridi, süzgeçler (Karar bekleyen, YK'da değil, durumlar), satırda Exchange'te eklendi, Atamayı geri al, Bırak, YK'dan çıkış sorusu (Bırak / Kalsın), Geri ver, Exchange'ten kaldırılsın / kaldırıldı, İletileri devret (`POST /v1/team/reassign`, hemen "Geri al"), Kulüp e-postası eşitleme durumu; "Exchange planını indir" (JSON). Yeni kişiye adres atamak için üye araması arka uçta yok (açık iş).
 
 ### BFF

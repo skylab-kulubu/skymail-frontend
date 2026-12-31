@@ -2,7 +2,7 @@
 
 import { Button, Dialog, DialogBody, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Field, MultiSelect, Notice } from '@skylab-kulubu/skylcn-ui';
 import { useState } from 'react';
-import { assigneeItems, assigneesOf, assignFailureText, assignmentPlan, type Assignee, type AssignmentPlan, type AssignOutcome } from '@/lib/team-assign';
+import { assigneeItems, assigneesOf, assignFailureText, assignmentPlan, MAX_ASSIGNEES, type Assignee, type AssignmentPlan, type AssignOutcome } from '@/lib/team-assign';
 import type { MailMessage } from './types';
 
 export type AssignDialogProps = Readonly<{
@@ -30,13 +30,19 @@ export function AssignDialog({ open, onOpenChange, messages, people, onSave }: A
   const [removed, setRemoved] = useState<string[]>([]);
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [full, setFull] = useState(false);
   const chosen = [...current.filter((address) => !removed.includes(address)), ...added.filter((address) => !current.includes(address))];
   const items = assigneeItems(people ?? [], current);
   const plan = assignmentPlan(messages, chosen);
   const unchanged = plan.add === null && plan.remove.length === 0;
 
   const choose = (next: string[]) => {
-    setAdded(next.filter((address) => !current.includes(address)));
+    const adding = next.filter((address) => !current.includes(address));
+    // One more than one save gives: not taken, and said so.
+    const tooMany = adding.length > MAX_ASSIGNEES && adding.length > added.length;
+    setFull(tooMany);
+    if (tooMany) return;
+    setAdded(adding);
     setRemoved(current.filter((address) => !next.includes(address)));
   };
 
@@ -66,8 +72,9 @@ export function AssignDialog({ open, onOpenChange, messages, people, onSave }: A
               Etkin adresler okunamadı. Pencereyi kapatıp yeniden aç.
             </Notice>
           ) : null}
-          <Field label="Kişiler">
-            <MultiSelect items={items} value={chosen} onValueChange={choose} placeholder="Ad ya da adres" emptyText={people === null ? "Liste okunamadı." : "Etkin adres yok."} aria-label="Kişiler" />
+          <Field label="Kişiler" error={full ? `Bir seferde en çok ${MAX_ASSIGNEES} kişi` : undefined}>
+            {/* The chosen scroll in their own box, so what is said below them stays in sight. */}
+            <MultiSelect className="max-h-60 items-center-safe overflow-y-auto" items={items} value={chosen} onValueChange={choose} placeholder="Ad ya da adres" emptyText={people === null ? "Liste okunamadı." : "Etkin adres yok."} aria-label="Kişiler" />
           </Field>
           {failure ? (
             <Notice tone="warning" role="alert">

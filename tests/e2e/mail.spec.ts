@@ -159,6 +159,48 @@ test("search and filters live in the address and survive a reload", async ({ pag
   await expect(page.getByText("Bitiş: 3 Ara 2026")).toBeVisible();
 });
 
+test("a page past the last one opens the last one: an emptied last page is no empty box", async ({ page, signIn }) => {
+  await signIn("yk");
+  await page.goto("/inbox?page=2");
+  await expect(list(page).getByRole("listitem")).toHaveCount(4);
+  await expect(page).toHaveURL(/\/inbox$/);
+  // Nothing at all is the empty state, not a page before.
+  await page.goto("/inbox?q=yokboyle&page=3");
+  await expect(page.getByRole("heading", { name: "Eşleşen ileti yok" })).toBeVisible();
+  await expect(page).toHaveURL(/\/inbox\?q=yokboyle$/);
+});
+
+test("j and k walk the drafts while focus is in the list, never from the text being written", async ({ page, signIn }) => {
+  await signIn("dkHolder");
+  const ids: number[] = [];
+  for (const subject of ["Tuş taslağı eski", "Tuş taslağı yeni"]) {
+    const made = await page.request.post("/api/mail/v1/me/drafts", {
+      headers: { "Content-Type": "application/json", "Sec-Fetch-Site": "same-origin" },
+      data: { from: "kagan.kivanc@yildizskylab.com", to: [{ address: "ece@ornek-sirket.com" }], subject, body: { content_type: "html", content: "<div>Deneme</div>" } },
+    });
+    expect(made.status()).toBe(201);
+    ids.push(((await made.json()) as { id: number }).id);
+  }
+  const [older, newer] = ids;
+  await page.goto("/drafts");
+  await row(page, "Tuş taslağı yeni").click();
+  await expect(page).toHaveURL(new RegExp(`draft=${newer}$`));
+  await expect(page.getByRole("textbox", { name: "Konu" })).toHaveValue("Tuş taslağı yeni");
+  await page.keyboard.press("j");
+  await expect(page).toHaveURL(new RegExp(`draft=${older}$`));
+  await expect(page.getByRole("textbox", { name: "Konu" })).toHaveValue("Tuş taslağı eski");
+  await page.keyboard.press("k");
+  await expect(page).toHaveURL(new RegExp(`draft=${newer}$`));
+  await expect(page.getByRole("textbox", { name: "Konu" })).toHaveValue("Tuş taslağı yeni");
+  // Focus in the window (one of its buttons, or none): the draft stays.
+  await page.getByRole("button", { name: "Taslağı sil" }).focus();
+  await page.keyboard.press("j");
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press("j");
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(new RegExp(`draft=${newer}$`));
+});
+
 test("the person files, stars and empties the trash; every change is a POST of their own", async ({ page, signIn }) => {
   await signIn("member");
   await page.goto("/inbox");
