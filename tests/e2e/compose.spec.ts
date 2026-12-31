@@ -1,4 +1,4 @@
-import type { Page, Request } from "@playwright/test";
+import type { Page, Request, Route } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { E2E_BACKEND_PORT, E2E_BACKEND_URL } from "./fixtures/env";
 import { PROFILES } from "./fixtures/session";
@@ -157,6 +157,89 @@ test("a draft changed in another window is said so; its last text opens on reque
   await expect(other.locator("section footer")).toContainText("önce son hâlini aç ya da kendi metnini kaydet");
   await other.getByRole("button", { name: "Son hâlini aç" }).click();
   await expect(other.getByRole("textbox", { name: "Konu" })).toHaveValue(`${subject} A`);
+});
+
+/** The next save of the draft reaches the backend; its answer does not come back. Answers the status that was lost, 0 until then. */
+async function loseNextSave(page: Page, id: number): Promise<() => number> {
+  const path = `**/api/mail/v1/me/drafts/${id}`;
+  let lost = 0;
+  const lose = async (route: Route) => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    await page.unroute(path, lose);
+    // The browser adds Sec-Fetch-Site itself; without it the site refuses the save (403).
+    lost = (await route.fetch({ headers: { ...route.request().headers(), "sec-fetch-site": "same-origin" } })).status();
+    await route.abort("connectionreset");
+  };
+  await page.route(path, lose);
+  return () => lost;
+}
+
+const savesOf = async (page: Page, id: number) => (await backendLog(page)).drafts.filter((c) => c.id === id && c.action === "save").map((c) => c.request);
+
+test("a save whose answer is lost is the window's own: no other window is blamed, and the message goes", async ({ page, signIn }) => {
+  await signIn("dkHolder");
+  const subject = "Kayıp yanıt";
+  await write(page, { to: "ece@ornek-sirket.com", subject, text: "Bir." });
+  const id = await draftOf(page, subject);
+  const lost = await loseNextSave(page, id);
+  await page.getByRole("textbox", { name: "Konu" }).fill(`${subject} 2`);
+  await expect(page.getByText("Taslak kaydedilemedi; bağlantı geri gelince yeniden denenecek.")).toBeVisible();
+  expect(lost()).toBe(200);
+  await page.getByRole("textbox", { name: "Konu" }).fill(`${subject} 3`);
+  await sendButton(page).click();
+  await expect(outcome(page)).toHaveText("Gönderildi.");
+  expect(await sendsOf(page, `${subject} 3`)).toHaveLength(1);
+  expect(await savesOf(page, id)).toEqual([
+    { subject: `${subject} 2`, revision: 1 },
+    { subject: `${subject} 3`, revision: 2 },
+  ]);
+});
+
+test("files added after a save whose answer is lost: the save is found first, and a body written otherwise is saved again", async ({ page, signIn }) => {
+  await signIn("dkHolder");
+  const subject = "Kayıp yanıt ve ek";
+  await write(page, { to: "ece@ornek-sirket.com", subject, text: "Bir." });
+  const id = await draftOf(page, subject);
+  // Read back, the same words are in other markup, as Exchange writes them.
+  await page.route(`**/api/mail/v1/me/drafts/${id}`, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch({ headers: { ...route.request().headers(), "sec-fetch-site": "same-origin" } });
+    const draft = (await response.json()) as { body: { content: string } };
+    await route.fulfill({ response, json: { ...draft, body: { ...draft.body, content: `<html><body>${draft.body.content}</body></html>` } } });
+  });
+  const lost = await loseNextSave(page, id);
+  await page.getByRole("textbox", { name: "Konu" }).fill(`${subject} 2`);
+  await expect(page.getByText("Taslak kaydedilemedi; bağlantı geri gelince yeniden denenecek.")).toBeVisible();
+  expect(lost()).toBe(200);
+
+  // The upload fails half way and moves the revision once more.
+  const attachments = page.getByRole("list", { name: "Ekler" });
+  const pdf = (name: string) => ({ name, mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") });
+  await page.locator('input[type="file"]').setInputFiles([pdf("kalan.pdf"), pdf("düşen.pdf")]);
+  await expect(attachments.getByRole("button", { name: /^Yeniden dene/ })).toHaveCount(1);
+  await expect(attachments.getByText("kalan.pdf")).toHaveCount(1);
+  await expect(page.getByText("Taslak başka bir pencerede değişti.")).toHaveCount(0);
+  await attachments.getByRole("button", { name: "Kaldır: düşen.pdf" }).click();
+
+  await sendButton(page).click();
+  await expect(outcome(page)).toHaveText("Gönderildi.");
+  expect(await sendsOf(page, `${subject} 2`)).toMatchObject([{ draft: id, files: [{ name: "kalan.pdf" }] }]);
+  expect(await savesOf(page, id)).toEqual([
+    { subject: `${subject} 2`, revision: 1 },
+    { body: { content_type: "html", content: expect.stringContaining("Bir.") }, revision: 3 },
+  ]);
+});
+
+test("the window cannot be closed, nor its draft deleted, while the send goes", async ({ page, signIn }) => {
+  await signIn("member");
+  const subject = "e2e: yavaş, kapanmaz";
+  await write(page, { to: "ece@ornek-sirket.com", subject, text: "Deneme" });
+  await draftOf(page, subject);
+  await expect(page.getByRole("button", { name: "Kapat" })).toBeEnabled();
+  await sendButton(page).click();
+  await expect(page.getByRole("button", { name: "Kapat" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Taslağı sil" })).toBeDisabled();
+  await expect(outcome(page)).toHaveText("Gönderildi.");
 });
 
 test("with 200 drafts already the window still sends, straight away, its files with it", async ({ page, signIn }) => {

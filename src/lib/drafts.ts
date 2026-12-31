@@ -258,6 +258,29 @@ export function draftSaveRequest(saved: DraftFields, current: DraftFields, revis
   return out;
 }
 
+/** A body's words alone: the backend's HTML filter and Exchange write the same text with other markup. */
+const wordsOf = (html: string) =>
+  html
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;|&#160;/g, ' ')
+    .replace(/&quot;|&#34;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/\s+/g, '');
+
+/** Whether two states of a draft say the same: recipients, subject, and the body's words. */
+export function saysTheSame(a: DraftFields, b: DraftFields): boolean {
+  return draftSaveRequest(a, { ...b, bodyHtml: a.bodyHtml }, 1) === null && wordsOf(a.bodyHtml) === wordsOf(b.bodyHtml);
+}
+
+/**
+ * Whether a draft read back is the save whose answer never came: the
+ * revision right after the one it changed (`revision`), and what it said.
+ * Any other change is another window's.
+ */
+export function isLostSave(fresh: Draft, revision: number, sent: DraftFields): boolean {
+  return fresh.revision === revision + 1 && saysTheSame(sent, savedFieldsOf(fresh));
+}
+
 /** An attachment as the window's list has it: the draft's (`serverId`), or a file of the window's own. */
 type ListedFile = Readonly<{ name: string; status: string; serverId?: string; carriedId?: string }>;
 
