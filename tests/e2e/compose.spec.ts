@@ -159,8 +159,11 @@ test("a draft changed in another window is said so; its last text opens on reque
   await expect(other.getByRole("textbox", { name: "Konu" })).toHaveValue(`${subject} A`);
 });
 
-/** The next save of the draft reaches the backend; its answer does not come back. Answers the status that was lost, 0 until then. */
-async function loseNextSave(page: Page, id: number): Promise<() => number> {
+/**
+ * The next save of the draft reaches the backend; its answer does not come back: the connection breaks, or
+ * (`hangs`) nothing ever comes. Answers the status that was lost, 0 until then.
+ */
+async function loseNextSave(page: Page, id: number, { hangs = false } = {}): Promise<() => number> {
   const path = `**/api/mail/v1/me/drafts/${id}`;
   let lost = 0;
   const lose = async (route: Route) => {
@@ -168,7 +171,7 @@ async function loseNextSave(page: Page, id: number): Promise<() => number> {
     await page.unroute(path, lose);
     // The browser adds Sec-Fetch-Site itself; without it the site refuses the save (403).
     lost = (await route.fetch({ headers: { ...route.request().headers(), "sec-fetch-site": "same-origin" } })).status();
-    await route.abort("connectionreset");
+    if (!hangs) await route.abort("connectionreset");
   };
   await page.route(path, lose);
   return () => lost;
@@ -189,6 +192,40 @@ test("a save whose answer is lost is the window's own: no other window is blamed
   await sendButton(page).click();
   await expect(outcome(page)).toHaveText("Gönderildi.");
   expect(await sendsOf(page, `${subject} 3`)).toHaveLength(1);
+  expect(await savesOf(page, id)).toEqual([
+    { subject: `${subject} 2`, revision: 1 },
+    { subject: `${subject} 3`, revision: 2 },
+  ]);
+});
+
+test("a save that is never answered is given up on, said so, and made again by itself; nothing written is lost", async ({ page, signIn }) => {
+  // Whatever limit the window sets is 2 s here; with none it would say "Kaydediliyor…" for ever.
+  await page.addInitScript(() => {
+    const own = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, "timeout")!;
+    Object.defineProperty(XMLHttpRequest.prototype, "timeout", {
+      ...own,
+      set(this: XMLHttpRequest, limit: number) {
+        own.set!.call(this, limit > 0 ? 2000 : 0);
+      },
+    });
+  });
+  await signIn("dkHolder");
+  const subject = "Hiç gelmeyen yanıt";
+  await write(page, { to: "ece@ornek-sirket.com", subject, text: "Bir." });
+  const id = await draftOf(page, subject);
+  await expect(page.getByText("Kaydedildi")).toBeVisible();
+  const lost = await loseNextSave(page, id, { hangs: true });
+  await page.getByRole("textbox", { name: "Konu" }).fill(`${subject} 2`);
+  await expect(page.getByText("Kaydediliyor…")).toBeVisible();
+  await expect(page.getByText("Taslak kaydedilemedi; bağlantı geri gelince yeniden denenecek.")).toBeVisible();
+  expect(lost()).toBe(200);
+
+  // Written meanwhile, and saved without a press of anything.
+  await page.getByRole("textbox", { name: "Konu" }).fill(`${subject} 3`);
+  await expect(page.getByText("Kaydedildi")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("Taslak başka bir pencerede değişti.")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Konu" })).toHaveValue(`${subject} 3`);
+  await expect(page.getByRole("textbox", { name: "İleti metni" })).toContainText("Bir.");
   expect(await savesOf(page, id)).toEqual([
     { subject: `${subject} 2`, revision: 1 },
     { subject: `${subject} 3`, revision: 2 },
