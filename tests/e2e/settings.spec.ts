@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { E2E_BACKEND_URL } from "./fixtures/env";
+import { PROFILES } from "./fixtures/session";
 
 /** Ayarlar (ticket 24): the person's signature, info@'s for YK, against the fake backend (fixtures/fake-send.mjs). */
 
@@ -19,7 +20,8 @@ test("the person's signature is saved and goes under a new message's text", asyn
   await page.keyboard.press("Control+b");
   await page.keyboard.type("Kağan Kıvanç");
   await page.getByRole("button", { name: "Kaydet" }).click();
-  await expect.poll(async () => (await signatureLog(page)).at(-1)?.html ?? "").toContain("Kağan Kıvanç");
+  // Their own: the next test may save info@'s at the same moment.
+  await expect.poll(async () => (await signatureLog(page)).filter((change) => change.sub === PROFILES.dkHolder.sub).at(-1)?.html ?? "").toContain("Kağan Kıvanç");
 
   await page.goto("/compose");
   await expect(page.getByRole("textbox", { name: "İleti metni" })).toContainText("Kağan Kıvanç");
