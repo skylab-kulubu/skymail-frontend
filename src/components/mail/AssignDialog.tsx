@@ -73,7 +73,8 @@ export function AssignDialog({ open, onOpenChange, messages, people, onSave }: A
             </Notice>
           ) : null}
           <Field label="Kişiler" error={full ? `Bir seferde en çok ${MAX_ASSIGNEES} kişi` : undefined}>
-            <MultiSelect items={items} value={chosen} onValueChange={choose} placeholder="Ad ya da adres" emptyText={people === null ? "Liste okunamadı." : "Etkin adres yok."} aria-label="Kişiler" />
+            {/* The chosen scroll in their own box, so what is said below them stays in sight. */}
+            <MultiSelect className="max-h-60 items-center-safe overflow-y-auto" items={items} value={chosen} onValueChange={choose} placeholder="Ad ya da adres" emptyText={people === null ? "Liste okunamadı." : "Etkin adres yok."} aria-label="Kişiler" />
           </Field>
           {failure ? (
             <Notice tone="warning" role="alert">
