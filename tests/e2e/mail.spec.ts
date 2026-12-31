@@ -191,7 +191,8 @@ test("the person files, stars and empties the trash; every change is a POST of t
   await confirm.getByRole("button", { name: "Çöpü boşalt" }).click();
   await expect(page.getByRole("heading", { name: "Burada ileti yok" })).toBeVisible();
 
-  const changes = (await backendLog(page)).changes.filter((c) => c.sub === PROFILES.member.sub).map((c) => c.action);
+  // Not conversation 101: replies.spec.ts opens it as the same person, maybe at the same moment.
+  const changes = (await backendLog(page)).changes.filter((c) => c.sub === PROFILES.member.sub && !c.thread_ids?.includes(101)).map((c) => c.action);
   expect(changes).toEqual(["star", "archive", "read", "trash", "empty-trash"]);
 });
 
