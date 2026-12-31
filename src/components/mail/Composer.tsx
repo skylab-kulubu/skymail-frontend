@@ -54,6 +54,7 @@ export type ComposerProps = Readonly<{
   onRemoveAttachment?: (id: string) => void;
   onRetryAttachment?: (id: string) => void;
   onSend: (draft: ComposerDraft) => void;
+  /** A send is on its way: the window cannot be closed or its draft deleted, so a refusal is seen. */
   sending?: boolean;
   /** What the page has to say above the send button: how a send went, a limit passed. */
   notice?: ReactNode;
@@ -313,7 +314,7 @@ export function Composer({
           {title}
         </h2>
         <SaveStatus state={saveState} error={saveError} />
-        {onClose ? <IconButton icon={X} label="Kapat" variant="ghost" size="icon-sm" onClick={onClose} /> : null}
+        {onClose ? <IconButton icon={X} label="Kapat" variant="ghost" size="icon-sm" onClick={onClose} disabled={sending} /> : null}
       </header>
 
       <div className="flex flex-col gap-1 border-b border-border px-3 py-2">
@@ -463,7 +464,7 @@ export function Composer({
           <span className="flex-1" />
           {onDiscard ? (
             <>
-              <IconButton icon={Trash2} label="Taslağı sil" variant="ghost" size="icon-sm" onClick={() => setDiscarding(true)} />
+              <IconButton icon={Trash2} label="Taslağı sil" variant="ghost" size="icon-sm" onClick={() => setDiscarding(true)} disabled={sending} />
               <ConfirmDialog
                 open={discarding}
                 onOpenChange={setDiscarding}

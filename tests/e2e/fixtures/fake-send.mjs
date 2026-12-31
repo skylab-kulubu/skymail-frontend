@@ -29,7 +29,10 @@
 //  - "e2e: uzun metin"   a send is 413 mail.body_too_large
 // A save may set quote: "none" (only none: 400 mail.bad_message otherwise).
 //  - anything else       202 sent, then confirmed on the first poll
-// An attachment named *.exe is 400 mail.attachment_blocked with its index.
+// An attachment named *.exe is 400 mail.attachment_blocked with its index. One
+// named düşen* fails the upload (502 mail.draft_failed): nothing of it stays on
+// the draft, except files named kalan*, which could not be taken off again (the
+// draft is then one revision on).
 import { randomUUID } from "node:crypto";
 
 /** Every send request: who, which key, which way, what it asked for. */
@@ -318,8 +321,11 @@ export function sendRoute(req, res, url, sub, address, { json, box, base = "/v1/
     readRequest(req).then(({ files }) => {
       const blocked = files.findIndex((file) => file.name.toLowerCase().endsWith(".exe"));
       if (blocked >= 0) return problem(json, res, 400, "mail.attachment_blocked", { index: blocked });
-      for (const file of files) draft.files.push({ id: `AAMk+ek=${randomUUID().slice(0, 8)}==`, ...file });
-      changed();
+      const failing = files.some((file) => file.name.startsWith("düşen"));
+      const put = failing ? files.filter((file) => file.name.startsWith("kalan")) : files;
+      for (const file of put) draft.files.push({ id: `AAMk+ek=${randomUUID().slice(0, 8)}==`, ...file });
+      if (put.length > 0) changed();
+      if (failing) return problem(json, res, 502, "mail.draft_failed");
       draftLog.push({ sub, action: "attach", id: draft.id, files: files.map((f) => f.name) });
       json(res, 200, shown(draft, { body: false }));
     });

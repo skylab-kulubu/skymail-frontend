@@ -16,10 +16,14 @@ export type AssignmentCall = Readonly<{ messageId: string; addresses: readonly s
 
 export type AssignmentPlan = Readonly<{ add: AssignmentCall | null; remove: readonly AssignmentCall[] }>;
 
-export type AssignOutcome = Readonly<{ ok: true }> | Readonly<{ ok: false; status: number; code?: string; address?: string }>;
+/** What a call does with its addresses (POST /v1/team/messages/{id}/…). */
+export type AssignWay = 'assign' | 'unassign';
 
-/** The most addresses one call carries. */
-export const MAX_ASSIGNEES = 50;
+/** `saved`: what the calls before the refused one did; none went through without it. */
+export type AssignOutcome = Readonly<{ ok: true }> | Readonly<{ ok: false; status: number; code?: string; address?: string; saved?: AssignWay }>;
+
+/** The most addresses one call carries, skymail-backend's own limit (mail.MaxAssignees). */
+export const MAX_ASSIGNEES = 20;
 
 const ADDRESS = /^[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,190}$/;
 
@@ -66,12 +70,13 @@ export function assignmentPlan(messages: readonly Pick<MailMessage, 'id' | 'assi
   const remove: AssignmentCall[] = [];
   for (const message of messages) {
     const addresses = (message.assignedTo ?? []).filter((address) => taken.includes(address));
-    if (addresses.length > 0) remove.push({ messageId: message.id, addresses });
+    // Given in more than one round, a message may carry more than one call takes back.
+    for (let at = 0; at < addresses.length; at += MAX_ASSIGNEES) remove.push({ messageId: message.id, addresses: addresses.slice(at, at + MAX_ASSIGNEES) });
   }
   return { add: latest && added.length > 0 ? { messageId: latest.id, addresses: added } : null, remove };
 }
 
-/** A call as the page sent it, when it is one: a message id and 1 to 50 club addresses. */
+/** A call as the page sent it, when it is one: a message id and 1 to 20 club addresses. */
 export function validCall(value: unknown): AssignmentCall | null {
   if (!value || typeof value !== 'object') return null;
   const { messageId, addresses } = value as Record<string, unknown>;
@@ -81,8 +86,29 @@ export function validCall(value: unknown): AssignmentCall | null {
   return { messageId, addresses: addresses as string[] };
 }
 
-/** What the person is told when an assignment did not go through. */
+/** Sends a plan's calls in order, the new assignees first, and stops at the first refusal. */
+export async function runAssignment(
+  add: AssignmentCall | null,
+  remove: readonly AssignmentCall[],
+  send: (way: AssignWay, call: AssignmentCall) => Promise<AssignOutcome>,
+): Promise<AssignOutcome> {
+  let saved: AssignWay | undefined;
+  for (const [way, call] of [...(add ? [['assign', add] as const] : []), ...remove.map((taken) => ['unassign', taken] as const)]) {
+    const outcome = await send(way, call);
+    if (!outcome.ok) return saved ? { ...outcome, saved } : outcome;
+    saved ??= way;
+  }
+  return { ok: true };
+}
+
+/** What the person is told when an assignment did not go through, or only a part of it did. */
 export function assignFailureText(outcome: Extract<AssignOutcome, { ok: false }>): string {
+  if (outcome.saved) {
+    const { saved, ...refused } = outcome;
+    // Trying again helps with none of these: why it stopped is said instead.
+    const lasting = [401, 403, 404].includes(refused.status);
+    return `Bir kısmı ${saved === 'assign' ? 'atandı' : 'çıkarıldı'}. ${lasting ? assignFailureText(refused) : 'Kalanlar için yeniden dene.'}`;
+  }
   if (outcome.code === 'mail.assignee_not_active') return outcome.address ? `${outcome.address} etkin bir adres değil.` : 'Seçilen adreslerden biri etkin değil.';
   if (outcome.status === 401) return 'Oturumun sona erdi. Sayfayı yenile.';
   if (outcome.status === 403) return 'Bu işlem için yetkin yok.';

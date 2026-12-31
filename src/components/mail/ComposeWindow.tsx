@@ -5,7 +5,7 @@ import { CircleCheck, CircleHelp, FileX, Send, TriangleAlert } from 'lucide-reac
 import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { MAIL_FILE_PREFIX } from '@/lib/api/mail';
-import { keepalive, newKey, request, type Answer } from '@/lib/compose-client';
+import { keepalive, newKey, request, SEND_WAIT_MS, type Answer } from '@/lib/compose-client';
 import {
   ANSWER_TITLE,
   composeDefaultsFrom,
@@ -15,10 +15,13 @@ import {
   draftProblemText,
   draftSaveRequest,
   hasContent,
+  isLostSave,
   MAILBOX_BASE,
   newDraftRequest,
+  ownFiles,
   textWritten,
   savedFieldsOf,
+  saysTheSame,
   type AnswerMode,
   type Draft,
   type DraftAttachment,
@@ -181,6 +184,8 @@ export function ComposeWindow({ box, boxByFrom = false, start, fromOptions, sign
     start.kind === 'answer' ? (start.mode === 'forward' ? 'forward' : 'reply') : start.kind === 'draft' && start.draft.kind !== 'new' ? (start.draft.kind === 'forward' ? 'forward' : 'reply') : undefined;
   /** The save that went with the page as it was left (pagehide): the revision it changed and what it said. */
   const leftWith = useRef<{ revision: number; fields: DraftFields } | null>(null);
+  /** A save with no answer: it may be on the draft, so the draft is read before the next one. */
+  const lostSave = useRef<{ revision: number; fields: DraftFields } | null>(null);
   const conflictRef = useRef(false);
   const touched = useRef(false);
   const blocked = useRef(false);
@@ -410,6 +415,30 @@ export function ComposeWindow({ box, boxByFrom = false, start, fromOptions, sign
   };
 
   /**
+   * After a save with no answer: the draft is read, and when that save is on
+   * it its revision is this window's own, not another window's change. Only
+   * the words of the body tell them apart, so one written otherwise there is
+   * saved once more. The answer of a read that failed; null when there is
+   * nothing (more) to find.
+   */
+  async function findLostSave(): Promise<Answer | null> {
+    if (!lostSave.current || !draft.current) return null;
+    const { revision, fields } = lostSave.current;
+    const answer = await request('GET', pathsNow().draft(draft.current.id));
+    const fresh = answer.status === 200 ? draftFrom(answer.body) : null;
+    if (!fresh) return answer;
+    lostSave.current = null;
+    if (isLostSave(fresh, revision, fields)) {
+      draft.current = { id: fresh.id, revision: fresh.revision };
+      saved.current = savedFieldsOf(fresh);
+      if (fresh.attachments) showHeld(fresh.attachments);
+      markSaved(undefined);
+      afterSave(saved.current);
+    }
+    return null;
+  }
+
+  /**
    * One save, in the queue: a new draft from what the window says, or only
    * what changed since the last save, with the revision it changes. False
    * when the text is not kept (yet).
@@ -442,6 +471,13 @@ export function ComposeWindow({ box, boxByFrom = false, start, fromOptions, sign
         return false;
       }
     } else {
+      const unread = await findLostSave();
+      if (unread) {
+        if (refusedDraft(unread)) return false;
+        markSaved(draftProblemText(sendProblemFrom(unread.status, unread.body).code, unread.status, original));
+        scheduleSave(SAVE_EVERY_MS * 2);
+        return false;
+      }
       const change = full
         ? { ...newDraftRequest(fields), from: undefined, revision: draft.current.revision }
         : saved.current
@@ -459,6 +495,7 @@ export function ComposeWindow({ box, boxByFrom = false, start, fromOptions, sign
         return true;
       }
       if (refusedDraft(answer)) return false;
+      if (answer.status === 0 || answer.status >= 500) lostSave.current = { revision: draft.current.revision, fields };
     }
     const problem = sendProblemFrom(answer.status, answer.body);
     markSaved(draftProblemText(problem.code, answer.status, original));
@@ -511,6 +548,33 @@ export function ComposeWindow({ box, boxByFrom = false, start, fromOptions, sign
     if (!draftsOff.current) void enqueue(() => upload(items));
   };
 
+  /** The list as the draft holds it: its files, then the window's own that are not on it. */
+  const showHeld = (held: readonly DraftAttachment[]) => setFiles((current) => [...held.map(serverItem), ...ownFiles(current, held)]);
+
+  /**
+   * After an upload that failed, or whose answer did not come: what the draft
+   * really holds is read and shown, never guessed. Its revision may have moved
+   * for its files alone; a text changed too is another window's.
+   */
+  async function readHeld(): Promise<void> {
+    if (!draft.current) return;
+    const answer = await request('GET', pathsNow().draft(draft.current.id));
+    const fresh = answer.status === 200 ? draftFrom(answer.body) : null;
+    // Not read: if files were left on it the backend moved its revision, and the send is refused (mail.draft_changed).
+    if (!fresh?.attachments) return;
+    showHeld(fresh.attachments);
+    if (fresh.revision === draft.current.revision) return;
+    if (saved.current && saysTheSame(saved.current, savedFieldsOf(fresh))) {
+      draft.current = { id: fresh.id, revision: fresh.revision };
+      setQuoteOn(fresh.quote !== 'none');
+      return;
+    }
+    blocked.current = true;
+    conflictRef.current = true;
+    stopTimer();
+    setConflict({ revision: fresh.revision });
+  }
+
   /** Puts `items` on the draft, in the queue; the draft's answer lists every file it holds. */
   async function upload(items: readonly Item[]): Promise<void> {
     const ids = new Set(items.map((item) => item.id));
@@ -522,6 +586,13 @@ export function ComposeWindow({ box, boxByFrom = false, start, fromOptions, sign
       return;
     }
     mark({ status: 'uploading', progress: 0, error: undefined });
+    // Files move the revision too: a save whose answer never came is looked for first, or it could not be told apart after.
+    const unread = await findLostSave();
+    if (unread) {
+      mark({ status: 'error', progress: undefined, error: draftProblemText(sendProblemFrom(unread.status, unread.body).code, unread.status) });
+      refusedDraft(unread);
+      return;
+    }
     const answer = await request('POST', pathsNow().attachments(draft.current.id), {
       files: items.map((item) => item.file).filter((file): file is File => Boolean(file)),
       progress: (percent) => mark({ progress: percent }),
@@ -533,7 +604,6 @@ export function ComposeWindow({ box, boxByFrom = false, start, fromOptions, sign
       setFiles((current) => [...(kept.attachments ?? []).map(serverItem), ...current.filter((item) => !item.serverId && !item.carriedId && !ids.has(item.id))]);
       return;
     }
-    if (refusedDraft(answer)) return;
     const problem = sendProblemFrom(answer.status, answer.body);
     const blockedIndex = problem.code === 'mail.attachment_blocked' && typeof problem.params.index === 'number' ? problem.params.index : -1;
     setFiles((current) =>
@@ -544,6 +614,9 @@ export function ComposeWindow({ box, boxByFrom = false, start, fromOptions, sign
         return { ...item, status: 'error', progress: undefined, error };
       }),
     );
+    if (refusedDraft(answer)) return;
+    // Refused before anything was put on the draft, or the backend tried and failed.
+    if (answer.status === 0 || answer.status >= 500) await readHeld();
   }
 
   const retryAttachment = (id: string) => {
@@ -615,6 +688,7 @@ export function ComposeWindow({ box, boxByFrom = false, start, fromOptions, sign
     const answer = await request('POST', path, {
       ...options,
       key,
+      timeout: SEND_WAIT_MS,
       progress: withFiles ? (percent) => setFiles((current) => current.map((item) => ({ ...item, progress: percent }))) : undefined,
     });
     if (withFiles) setFiles((current) => current.map((item) => ({ ...item, status: 'ready', progress: undefined })));
@@ -712,6 +786,7 @@ export function ComposeWindow({ box, boxByFrom = false, start, fromOptions, sign
   const discard = () =>
     enqueue(async () => {
       stopTimer();
+      await findLostSave();
       blocked.current = true;
       const current = draft.current;
       if (current) {
@@ -777,20 +852,32 @@ export function ComposeWindow({ box, boxByFrom = false, start, fromOptions, sign
       setRound((value) => value + 1);
     });
 
-  /** Another window changed the draft: this window's text is saved over it. */
+  /** Another window changed the draft: this window's text is saved over it. Its files stay the draft's, and are shown. */
   const keepMine = () => {
-    if (!conflict || !draft.current) return;
-    draft.current = { ...draft.current, revision: conflict.revision };
-    blocked.current = false;
-    conflictRef.current = false;
-    setConflict(null);
-    setFeedback(null);
-    void enqueue(() => save({ full: true }));
+    if (!conflict) return;
+    const { revision } = conflict;
+    void enqueue(async () => {
+      if (!draft.current || !conflictRef.current) return;
+      const answer = await request('GET', pathsNow().draft(draft.current.id));
+      const fresh = answer.status === 200 ? draftFrom(answer.body) : null;
+      if (!fresh?.attachments) {
+        if (!refusedDraft(answer)) setSaveError(draftProblemText(sendProblemFrom(answer.status, answer.body).code, answer.status));
+        return;
+      }
+      showHeld(fresh.attachments);
+      draft.current = { ...draft.current, revision };
+      blocked.current = false;
+      conflictRef.current = false;
+      setConflict(null);
+      setFeedback(null);
+      await save({ full: true });
+    });
   };
 
   const startOver = () => {
     draft.current = null;
     saved.current = null;
+    lostSave.current = null;
     latest.current = null;
     touched.current = false;
     blocked.current = false;

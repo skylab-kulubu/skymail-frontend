@@ -245,7 +245,7 @@ skymail-frontend/
 - **Tek yetki yeri:** `src/lib/access.ts` yetenek listesi; sayfalar yazma işleyicilerini yetkisiz kişiye hiç vermez.
 - **İzin listeli vekil:** `/api/mail/…` yalnız `data-routes.ts`'teki biçimleri ve dosya yollarını geçirir; gerisi reddedilir.
 - **Tek imaj:** ortama özgü her ayar istek anında ortamdan okunur; `deploymentId` derleme başına (`SKYMAIL_BUILD_ID`), start-first dağıtımda iki derlemenin parçaları karışmaz.
-- **Özellik anahtarları:** arka ucu ya da bileti gelmemiş düğmeler `src/lib/features.ts` ile hiç çizilmez (şu an `notificationSettings`).
+- **Özellik anahtarları:** arka ucu gelmemiş düğmeler `src/lib/features.ts` ile hiç çizilmez (bugün tek anahtar `teamSend`, açık).
 
 ## Ana kavramlar
 
@@ -292,24 +292,26 @@ Bir görünüm (`/inbox`, `/people/:sub/inbox`…) konuşma listesi ve yanında 
 - `/threads/:id` kutu söylemez: yazma izni arka ucun yanıtından (`writable`) gelir; gelmezse yazma düğmesi çizilmez ("Postalarımda aç" kişinin kendi görünümüne götürür).
 - Gövde yalnız `SafeHtmlFrame`'in sandbox çerçevesinde; konu, ön izleme, adresler ve ek adları düz metin. Uzak görseller arka ucun görsel vekilinden gelir (`data-skymail-remote-src`), "Görselleri göster"e basılınca ve aynı anda en çok 8 tane; çerçevenin politikası `img-src`'yi dışarı hiç açmaz.
 - Dosya yolu `/api/mail/v1/…`: tarayıcı arka uca gitmez; bu yol yalnız bir iletinin gövdesini, bir eki ve bir uzak görseli geçirir (`src/lib/api/mail.ts` `fileRequest`), oturumun token'ıyla. Ekin türü, `Content-Disposition`'ı ve `sandbox`'ı arka ucun koyduğu gibidir. PDF sayfada ön izlenmez, indirilir; görseller ön izlenir.
-- Klavye: `j`/`k` sonraki/önceki konuşma, `e` arşiv, `#` çöp, `s` yıldız, `/` arama, `?` liste.
+- Son sayfadaki konuşmaların hepsi taşınınca (arşiv, çöp) liste kalan son sayfaya döner.
+- Klavye: `j`/`k` sonraki/önceki konuşma (Taslaklar'da taslak; taslak açıkken yalnız odak listedeyken), `e` arşiv, `#` çöp, `s` yıldız, `/` arama, `?` liste.
 
 ### Yazma
 
 Yazma penceresi (`ComposeWindow`) `/compose`'ta tam sayfa, listenin yanında (okuma bölmesinin yerinde) yanıt, ilet ve Taslaklar'dan açılan taslak için açılır. Aynı pencere ve aynı çağrılar ekip kutusunda da çalışır (`box`: `personal` → `/v1/me`, `team` → `/v1/team`). `/compose`'ta kutu Kimden'e göre seçilir: info@ ekip taslaklarına, kişinin adresi kendi taslaklarına; taslak yapılınca Kimden ve kutu değişmez.
 
-- Taslak (SPEC §7.3): yeni postada ilk değişiklikte yapılır, sonra değişen alanlar 5 sn'de bir `PATCH …/drafts/{id}` ile, gördüğü `revision` ile kaydedilir. Başka pencere kaydetmişse (409 `mail.draft_changed`) pencere söyler: "Son hâlini aç" ya da "Benimkini kaydet". Ekler seçildiği an taslağa yüklenir (ilerlemeyle). Gönder, kaydedilmemişi kaydedip `POST …/drafts/{id}/send?revision=` yapar.
+- Taslak: yeni postada ilk değişiklikte yapılır, sonra değişen alanlar 5 sn'de bir `PATCH …/drafts/{id}` ile, gördüğü `revision` ile kaydedilir. Başka pencere kaydetmişse (409 `mail.draft_changed`) pencere söyler: "Son hâlini aç" ya da "Benimkini kaydet". Yanıtı gelmeyen kayıttan sonra taslak okunur: o kayıt taslakta duruyorsa pencere onu kendi kaydı sayar, uyarı çıkmaz; taslaktaki HTML farklıysa metin bir kez daha yazılır. Ekler seçildiği an taslağa yüklenir (ilerlemeyle); yükleme yarıda kalırsa taslak yeniden okunur ve listede gerçekten duran ekler gösterilir. Gönder, kaydedilmemişi kaydedip `POST …/drafts/{id}/send?revision=` yapar; gönderim sürerken pencere kapatılamaz, taslak silinemez.
+- Alıcı kutusu virgül, noktalı virgül ve satır sonunda böler; tırnak içindeki adın virgülü (`"Doğan, Ahmet" <a@ornek.com>`) bölmez. Adresteki büyük İ i olur; adıyla yazılmışsa çevrilen adres kutuda adın yanında görünür.
 - Yanıtla, Tümünü yanıtla, İlet: pencere `GET …/messages/{id}/compose` varsayılanlarıyla açılır (Kimden, alıcılar, konu, iletinin ekleri); imza bu Kimden'e göre konur. Taslak ilk yazışta `answers` ile yapılır; hiç yazılmadan kapatılan pencere taslak bırakmaz. Alıntı editörde değil: altta katlanmış, salt okunur "Önceki ileti" (ileti okuma ucu, sandbox çerçeve); arka uç gönderimde ekler (taslağın `quote` ve `original_id` alanları). Kısayollar `r`, `a`, `f`.
 - Sayfadan çıkarken (pagehide) kaydedilmemiş değişiklik `fetch keepalive` ile gider. Yapıştırılan HTML editörün izin listesinden geçer. Son gönderimi başarısız taslak bunu listede ve pencerede söyler.
 - Taslak tutulamazsa (200 taslak dolu) pencere yine gönderir: `POST …/messages` ya da `POST …/messages/{id}/reply|reply-all|forward`, ekleriyle (alıntıyı arka uç ekler).
 - Her gönderimde yeni `Idempotency-Key`; aynı anahtar yalnız aynı iletinin geçici hatası ya da yanıtsızlığından sonra. Sonuç `GET …/sends/{id}` ile yoklanır, POST tekrarlanmaz.
-- İmza (SPEC §7.2): Ayarlar'da kişinin imzası, YK'ya ayrıca info@ imzası (kalın, italik, altı çizili, bağlantı, satır; 10 000 karakter). Yazma penceresi Kimden'e göre metnin altına koyar. Bildirim tercihi arka uç ucu gelince (bilet 19) eklenir.
+- İmza: Ayarlar'da kişinin imzası, YK'ya ayrıca info@ imzası (kalın, italik, altı çizili, bağlantı, satır; 10 000 karakter). Yazma penceresi Kimden'e göre metnin altına koyar. Yeni posta bildirimi tercihi (günde bir özet, anlık, kapalı) de Ayarlar'dadır.
 - Tarayıcının yazma çağrıları `src/lib/api/data-routes.ts`'teki biçimlerle sınırlı; değişiklik yalnız `Sec-Fetch-Site: same-origin` ile. Gövdesinde dosya olabilenler (gönderim, yanıt, ilet, taslağa ek) proxy'den geçmez, akışla 32 MB'ta kesilir; JSON gövdeler 8 MB'ta.
 
 ### info@ / Sahipsiz ve Adresler
 
 - Ekip kutusu `/team/...` (`GET /v1/team/threads`, `…/search`, `…/counts`): Açık'ta süzgeç (Tümü / info@ / Sahipsiz, `?source=`), okuma bölmesinde ipucu (Bcc ile geldi, Bırakılmış adres, info@'ya geldi) ve "Atanan: …". Durum bütün YK için tek: okundu, yıldız, arşiv, çöp `POST /v1/team/messages/batch`, `…/trash/empty` (server action). DK salt okur: yazma düğmesi yok, açmak okundu yapmaz; ekip taslaklarını salt okur görür.
-- Ata: etkin adreslerden çoklu seçim (`GET /v1/addresses?state=active`); yeni kişiye konuşmanın son iletisi atanır (`POST …/assign`), çıkarılan kişi onu taşıyan her iletiden geri alınır (`POST …/unassign`).
+- Ata: etkin adreslerden çoklu seçim (`GET /v1/addresses?state=active`); yeni kişiye konuşmanın son iletisi atanır (`POST …/assign`), çıkarılan kişi onu taşıyan her iletiden geri alınır (`POST …/unassign`). Arka uçtaki gibi bir seferde en çok 20 kişi.
 - Adresler (YK yazar, DK bütün ekranı salt okur görür; DK'nın yazma action'ı arka uca gitmez): bütün adresler, özet şeridi, süzgeçler (Karar bekleyen, YK'da değil, durumlar), satırda Exchange'te eklendi, Atamayı geri al, Bırak, YK'dan çıkış sorusu (Bırak / Kalsın), Geri ver, Exchange'ten kaldırılsın / kaldırıldı, İletileri devret (`POST /v1/team/reassign`, hemen "Geri al"), Kulüp e-postası eşitleme durumu; "Exchange planını indir" (JSON). Yeni kişiye adres atamak için üye araması arka uçta yok (açık iş).
 
 ### BFF
@@ -334,7 +336,7 @@ Bu repo bir API sunmaz; kendi rotaları yalnız bu sitenin sayfaları içindir:
 | `/api/auth/*` | Auth.js: giriş, dönüş (`/api/auth/callback/keycloak`), oturum (token'sız) |
 | `/api/mail/v1/…` | Yazma penceresinin çağrıları ve gövde/ek/uzak görsel dosyaları; yalnız `src/lib/api/data-routes.ts` ve `src/lib/api/mail.ts`'teki biçimler, oturumun token'ıyla skymail-backend'e geçer. Oturumsuz istek 401 alır, yönlendirilmez |
 
-Verinin kaynağı skymail-backend'in `/v1` API'sidir (OpenAPI 3.1: [`docs/swagger.yaml`](https://github.com/skylab-kulubu/skymail-backend/blob/main/docs/swagger.yaml), çalışan arka uçta `/docs`). Site onu kişinin token'ıyla çağırır; servis hesabı ya da uygulama izni ([ADR 0101](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0101-service-to-service-endpoints-are-public-v1-routes-guarded-by-application-permissions.md)) kullanmaz. Hatalar `application/problem+json` ([ADR 0010](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0010-rfc7807-not-dataresult.md)); site koda göre ileti gösterir (ör. 409 `mail.draft_changed`). Platformun ortak API belge sayfası (Scalar) `api.yildizskylab.com` kökünde hazırlanıyor, henüz yayında değil.
+Verinin kaynağı skymail-backend'in `/v1` API'sidir (OpenAPI 3.1: [`docs/swagger.yaml`](https://github.com/skylab-kulubu/skymail-backend/blob/main/docs/swagger.yaml), çalışan arka uçta `/docs`). Site onu kişinin token'ıyla çağırır; servis hesabı ya da uygulama izni ([ADR 0101](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0101-service-to-service-endpoints-are-public-v1-routes-guarded-by-application-permissions.md)) kullanmaz. Hatalar `application/problem+json` ([ADR 0010](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0010-rfc7807-not-dataresult.md)); site koda göre ileti gösterir (ör. 409 `mail.draft_changed`). Platformun ortak API belge sayfası (Scalar) `https://api.yildizskylab.com` kökündedir.
 
 ## Olaylar
 

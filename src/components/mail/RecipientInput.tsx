@@ -23,7 +23,7 @@ export type RecipientInputProps = Readonly<{
  * Recipients as chips (SPEC §7.1). Typing an address and pressing Enter, a
  * comma, a semicolon or Tab makes it a chip; a pasted list becomes several.
  * An address that cannot be sent to stays as a red chip with the reason under
- * the box. Known addresses are offered in a list the arrows move through
+ * the box, and one spelled anew (a capital İ made i) is written out beside its name. Known addresses are offered in a list the arrows move through
  * (the ARIA combobox pattern); Backspace in the empty box removes the last chip.
  */
 export function RecipientInput({ label, value, onChange, known = [], trailing, autoFocus }: RecipientInputProps) {
@@ -113,7 +113,7 @@ export function RecipientInput({ label, value, onChange, known = [], trailing, a
             <ul aria-labelledby={labelId} className="contents">
               {value.map((recipient, index) => (
                 <li key={recipient.address} className="max-w-full min-w-0">
-                  <AddressChip address={recipient} invalid={!recipient.valid} onRemove={() => onChange(value.filter((_, at) => at !== index))} />
+                  <AddressChip address={recipient} invalid={!recipient.valid} showAddress={recipient.respelled} onRemove={() => onChange(value.filter((_, at) => at !== index))} />
                 </li>
               ))}
             </ul>

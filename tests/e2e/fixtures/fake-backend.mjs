@@ -57,6 +57,9 @@ const ROLES = ["skymail:use", "skymail:manage", "skymail:read", "skymail:address
 /** core's Silinmiş kullanıcı: never listed as a person. */
 const ERASED = "00000000-0000-4000-8000-000000000000";
 /** Adresler's changes: YK (skymail:manage) and ADMIN (skymail:addresses), as skymail-backend. */
+const CROWD = Array.from({ length: 21 }, (_, i) => String(i + 1).padStart(2, "0")).map((n) => ({
+  address: `kalabalik.${n}@yildizskylab.com`, owner_sub: `4a5b6c7d-0000-4000-8000-0000000000${n}`, owner_name: `Kalabalık ${n}`, state: "active",
+}));
 const managesAddresses = (roles) => roles.includes("skymail:manage") || roles.includes("skymail:addresses");
 
 // The club addresses, by owner (tests/e2e/fixtures/session.ts PROFILES).
@@ -218,7 +221,9 @@ function addresses(req, res, url) {
     return url.searchParams.get("state") === "active" ? json(res, 503, { code: "server.unavailable", status: 503 }) : json(res, 200, []);
   }
   const states = url.searchParams.get("state")?.split(",");
-  json(res, 200, ADDRESSES.filter((a) => !states || states.includes(a.state)).map(shown));
+  // session.ts ykNoAddress: enough active addresses for Ata's limit (20 at a time).
+  const crowd = who.c.sub === "2b7e4a90-1c3d-4e5f-8a6b-9c0d1e2f3a4b" && url.searchParams.get("state") === "active" ? CROWD : [];
+  json(res, 200, [...ADDRESSES.filter((a) => !states || states.includes(a.state)), ...crowd].map(shown));
 }
 
 /** Adresler's changes (YK) and the Exchange plan (YK and DK). */

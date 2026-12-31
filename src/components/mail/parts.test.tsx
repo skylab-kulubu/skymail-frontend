@@ -10,6 +10,7 @@ import { countText, MailFolderNav } from './MailFolderNav';
 import { MessageList, selectAllState } from './MessageList';
 import { MessageRow, rowPerson } from './MessageRow';
 import { messageCommands, ReadingPane } from './ReadingPane';
+import { parseRecipients } from './addresses';
 import { RecipientInput } from './RecipientInput';
 import { SafeHtmlFrame } from './SafeHtmlFrame';
 import { initiallyExpanded, ThreadView, visibleThread } from './ThreadView';
@@ -249,6 +250,15 @@ describe('addresses', () => {
     assert.match(html, /aria-autocomplete="list" aria-expanded="false"/);
     assert.match(html, /aria-invalid="true"/);
     assert.match(html, /Geçersiz adres: yanlis@/);
+  });
+});
+
+describe('an address spelled anew', () => {
+  it('is written out beside its name before the message goes', () => {
+    const box = (typed: string) => render(<RecipientInput label="Kime" value={parseRecipients(typed)} onChange={() => undefined} />).replaceAll('<!-- -->', '');
+    assert.match(box('İrem İnce <İREM@ornek.com>'), /İrem İnce<span[^>]*> &lt;irem@ornek.com&gt;/);
+    assert.match(box('BİLGİ@ornek.com'), />bilgi@ornek.com</);
+    assert.ok(!box('Ece Ak <Ece@ornek.com>').includes('&lt;ece@ornek.com&gt;'));
   });
 });
 
