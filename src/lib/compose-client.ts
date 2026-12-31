@@ -15,13 +15,19 @@ export type RequestOptions = Readonly<{
   message?: unknown;
   /** A send's Idempotency-Key. */
   key?: string;
-  /** The most this waits for an answer, in milliseconds; past it there is none (status 0). */
+  /** The most this waits for an answer, in milliseconds: ANSWER_WAIT_MS, with files SEND_WAIT_MS, unless given. */
   timeout?: number;
   /** The upload's progress, 0 to 100. */
   progress?: (percent: number) => void;
 }>;
 
-/** How long a send is waited for: the site answers within 5 minutes itself (src/app/api/mail), so this ends only a dead connection's. */
+/**
+ * How long an answer is waited for; past it there is none (status 0), and the
+ * window says so and tries again instead of saving for ever. A little more
+ * than the site's own limits (src/app/api/mail: a minute for a draft, 5 for
+ * a send or files), so these end only a dead connection's.
+ */
+export const ANSWER_WAIT_MS = 75_000;
 export const SEND_WAIT_MS = 6 * 60_000;
 
 /** One request to /api/mail<path> (the backend's path, with its query). */
@@ -30,7 +36,7 @@ export function request(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: strin
     const xhr = new XMLHttpRequest();
     xhr.open(method, `${MAIL_FILE_PREFIX}${path}`);
     xhr.setRequestHeader('Accept', 'application/json');
-    if (options.timeout) xhr.timeout = options.timeout;
+    xhr.timeout = options.timeout ?? (options.files ? SEND_WAIT_MS : ANSWER_WAIT_MS);
     if (options.key) xhr.setRequestHeader('Idempotency-Key', options.key);
     const progress = options.progress;
     if (progress) {
